@@ -35,7 +35,7 @@ export interface ProfileRowText {
 const LOGIN_EXPIRY_WARN_MS = 3 * 86_400_000;
 
 /** Whether a saved login can no longer sign in. False when the expiry is unrecorded. */
-function isLoginExpired(refreshTokenExpiresAt: number, now: number = Date.now()): boolean {
+export function isLoginExpired(refreshTokenExpiresAt: number, now: number = Date.now()): boolean {
   return refreshTokenExpiresAt > 0 && refreshTokenExpiresAt <= now;
 }
 
@@ -55,7 +55,7 @@ function describeLoginExpiry(refreshTokenExpiresAt: number, now: number = Date.n
 }
 
 /** `Switch failed: <detail>.` without doubling a period the detail already ends with. */
-function switchFailureMessage(detail: string): string {
+export function switchFailureMessage(detail: string): string {
   return `Switch failed: ${detail}${/[.!?]$/.test(detail) ? "" : "."}`;
 }
 
@@ -297,14 +297,13 @@ export async function openAccountSwitcher(ctx: AccountSwitcherContext): Promise<
         vscode.window.showErrorMessage(switchFailureMessage(result.detail ?? result.error));
       } else {
         // Set the honest expectation: the credentials are swapped
-        // immediately (new sessions pick them up at once), but a Claude
-        // session already running holds its token in memory and only
-        // re-reads on its own schedule — so the switch isn't instant in
-        // an open terminal. Without saying so, users read the terminal
-        // still on the old account as a bug.
+        // immediately (new sessions pick them up at once), but Claude
+        // Code 2.1.339+ stops an existing conversation, running or
+        // resumed, to ask before it continues on another account.
+        // Without saying so, users read that prompt as a failed switch.
         vscode.window.showInformationMessage(
           `Switched to ${result.data.email || result.data.label}. ` +
-            `New Claude Code sessions use it now; a terminal that's already running switches after it restarts.`,
+            `New Claude Code sessions use it now; running or resumed conversations may ask before continuing on this account.`,
         );
       }
       pushAccountUpdate();

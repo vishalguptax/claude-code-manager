@@ -25,7 +25,11 @@ export const DEMO_SEEN_KEY = "claudeManager.demoSeen";
 
 /**
  * Build the modal body shown before a profile switch. The base
- * message always warns about running Claude terminals; when the
+ * message always warns about running Claude terminals, and that Claude
+ * Code (2.1.339+) asks before continuing a conversation on another
+ * account. It names the CLI's opt-out rather than the extension setting
+ * it: continuing shares the history with the new account, so skipping
+ * that prompt is the user's call. When the
  * snapshot's access token is already past its `expiresAt`, we prepend
  * a stale-token notice so the user knows a `/login` may be required
  * after the swap (refresh tokens rotate on use, so a long-stale
@@ -33,7 +37,7 @@ export const DEMO_SEEN_KEY = "claudeManager.demoSeen";
  */
 export function buildSwitchConfirmDetail(profile: SavedProfile | undefined): string {
   const base =
-    "Your home-dir credentials will be overwritten with this saved profile. Close any running Claude terminals first — in-flight sessions may fail mid-task.";
+    "Your home-dir credentials will be overwritten with this saved profile. Close any running Claude terminals first — in-flight sessions may stop mid-task.\n\nClaude Code may ask before continuing an existing conversation on a different account, because that shares its history with the new account. To turn that prompt off, set CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 in your environment.";
   if (!profile || !profile.tokenExpiresAt) return base;
   const ageMs = Date.now() - profile.tokenExpiresAt;
   if (ageMs <= 0) return base;

@@ -214,6 +214,17 @@ describe("openAccountSwitcher — switching into an expired login", () => {
     expect(switchProfileMock).toHaveBeenCalledWith("old");
   });
 
+  it("says existing conversations may ask before continuing after a switch", async () => {
+    withProfiles(profile({ slug: "fine" }));
+    vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue("Switch" as never);
+    const info = vi.spyOn(vscode.window, "showInformationMessage");
+    switchProfileMock.mockReturnValue({ ok: true, data: profile({ slug: "fine" }) });
+    await pick("fine");
+    expect(info).toHaveBeenCalledWith(
+      "Switched to alex@example.dev. New Claude Code sessions use it now; running or resumed conversations may ask before continuing on this account.",
+    );
+  });
+
   it.each([
     ["slot-missing", "Switch failed: slot-missing."],
     ["Try again in a moment.", "Switch failed: Try again in a moment."],
