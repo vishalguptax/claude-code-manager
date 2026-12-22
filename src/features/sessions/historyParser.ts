@@ -35,7 +35,8 @@ import {
   type LiveSessionInfo,
 } from "./liveSessions";
 import { isHumanPrompt } from "./turnOrigin";
-import type { CliNameSource, HistoryEntry, Session, SessionEntry } from "./types";
+import { ownerFromEntry } from "./sessionOwner";
+import type { CliNameSource, HistoryEntry, Session, SessionEntry, SessionOwner } from "./types";
 
 /**
  * Upper bound on the orphan-reconstruction cache so it cannot grow
@@ -136,6 +137,7 @@ export function parseSessions(userRenames: Record<string, string> = {}): Session
     let fileSummary = "";
     let fileAiTitle = "";
     let fileCustomTitle = "";
+    let owner: SessionOwner | undefined;
     if (sessionFile) {
       const meta = readSessionMeta(sessionFile);
       branch = meta.branch;
@@ -144,6 +146,7 @@ export function parseSessions(userRenames: Record<string, string> = {}): Session
       fileSummary = meta.summary;
       fileAiTitle = meta.aiTitle;
       fileCustomTitle = meta.customTitle;
+      owner = meta.owner;
     }
 
     const summary =
@@ -209,6 +212,7 @@ export function parseSessions(userRenames: Record<string, string> = {}): Session
         : undefined,
       liveUpdatedAt: liveMap.get(sessionId)?.updatedAt,
       ...cliNameSourceField(userRenames[sessionId], fileCustomTitle, fileRename, fileAiTitle),
+      ...(owner ? { owner } : {}),
     });
   }
 
@@ -259,6 +263,7 @@ interface OrphanData {
   summary: string;
   aiTitle: string;
   customTitle: string;
+  owner?: SessionOwner;
 }
 
 /**
@@ -341,6 +346,7 @@ function readOrphanSessionDataUncached(filePath: string): OrphanData | null {
   let summary = "";
   let aiTitle = "";
   let customTitle = "";
+  let owner: SessionOwner | undefined;
   const CHUNK = 64 * 1024;
   const buf = Buffer.alloc(CHUNK);
   const decoder = createLineDecoder();
@@ -410,6 +416,7 @@ function readOrphanSessionDataUncached(filePath: string): OrphanData | null {
         if (e.type === "custom-title" && typeof e.customTitle === "string") {
           customTitle = (e.customTitle as string).trim();
         }
+        owner = ownerFromEntry(e) ?? owner;
         captureRename(line, entry.message);
         // Only the person's own prompts count and title the session, the
         // same unit history.jsonl gives history-backed sessions. Tool
@@ -464,6 +471,7 @@ function readOrphanSessionDataUncached(filePath: string): OrphanData | null {
     summary,
     aiTitle,
     customTitle,
+    owner,
   };
 }
 
@@ -576,6 +584,7 @@ function discoverOrphanSessions(
           : undefined,
         liveUpdatedAt: liveMap.get(sessionId)?.updatedAt,
         ...cliNameSourceField(userRenames[sessionId], data.customTitle, data.rename, data.aiTitle),
+        ...(data.owner ? { owner: data.owner } : {}),
       });
     }
   }

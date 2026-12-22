@@ -226,6 +226,18 @@ describe("createTerminal — Claude config dir", () => {
   });
 });
 
+describe("createTerminal — separate account folder", () => {
+  it("runs on that folder in a new terminal, without the inherited login override", () => {
+    const spy = vi.spyOn(vscode.window, "createTerminal");
+    const first = createTerminal("Claude (work)", undefined, undefined, "/home/.claude-work");
+    const second = createTerminal("Claude (work)", undefined, undefined, "/home/.claude-work");
+    expect(second).not.toBe(first);
+    expect(spy.mock.calls[0][0]).toMatchObject({
+      env: { CLAUDE_CONFIG_DIR: "/home/.claude-work", CLAUDE_SECURESTORAGE_CONFIG_DIR: null },
+    });
+  });
+});
+
 describe("createTerminal — reuse guard (running sessions)", () => {
   it("does not reuse a terminal that was alive at activation (reload-restored session)", () => {
     // Simulate a window reload: VS Code restores a terminal whose `claude`

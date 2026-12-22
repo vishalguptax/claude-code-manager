@@ -187,6 +187,7 @@ More on each tab: [Sessions](https://claudecodemanager.vishalg.in/sessions/) · 
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> / <kbd>Cmd</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> | Open Claude Code Manager |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> &rarr; *Claude Code Manager: Open* | Command palette fallback |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> &rarr; *Claude Code Manager: Switch Account* | Native quick-pick profile switcher |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> &rarr; *Claude Code Manager: New Session on a Separate Account…* | Run a second account beside the current one |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> &rarr; *Claude Code Manager: Reload* | Full re-parse + webview re-mount |
 
 <br>
@@ -253,6 +254,12 @@ Both are needed. The first is what restores session names; without the second, t
 
 **Where are saved account profiles stored?**
 `~/.claude/manager-accounts/<slug>/`. Each slot holds a copy of `~/.claude.json` and `~/.claude/.credentials.json` plus a small `profile.json` with the label. These files include OAuth tokens (same plaintext format Claude CLI uses), so treat the folder as sensitive. Remove a profile and its token copy is deleted immediately.
+
+**What happens when I resume a session from another account?**
+Claude Code stops before continuing a conversation on a different account, because that shares its history with the new one. Sessions that belong to another account show its name in the list, and resuming one asks first: switch to that account (when both accounts are saved profiles), continue in a copy, or resume as is and let Claude Code ask. Restore asks once for the whole batch. Turn this off with `claudeManager.sessions.checkAccountOnResume`; it also stays quiet when you have set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`.
+
+**Can I use two accounts at the same time?**
+Yes. Run *Claude Code Manager: New Session on a Separate Account…* It starts Claude with its own config folder (`~/.claude-<name>`, through Claude Code's `CLAUDE_CONFIG_DIR`), so both accounts stay signed in. That folder has its own sessions, settings, skills and MCP servers, and they don't appear in the sidebar, which keeps reading your main folder.
 
 **Does it work with Cursor / Windsurf / Kiro / Antigravity / VSCodium?**
 Yes. It's a standard VS Code extension, published to both the VS Code Marketplace and [Open VSX](https://open-vsx.org/extension/vishalguptax/claude-manager). Search **Claude Code Manager** in your editor's Extensions view: Cursor, Devin Desktop (formerly Windsurf), Kiro, VSCodium and Gitpod install from Open VSX. Per-editor notes: [claudecodemanager.vishalg.in/editors](https://claudecodemanager.vishalg.in/editors/).

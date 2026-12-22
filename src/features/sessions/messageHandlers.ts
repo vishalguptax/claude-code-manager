@@ -60,6 +60,8 @@ import {
   buildTerminalName,
 } from "./commands";
 import { postWorktrees } from "./worktreeEnrichment";
+import { chooseSessionAccounts } from "./accountGuard";
+import { postOtherAccounts } from "./sessionOwner";
 import {
   isClaudeCodeExtensionInstalled,
   openPromptInExtension,
@@ -338,6 +340,7 @@ function reparseAndPushSessions(ctx: HostContext): void {
     stats: getStats(ctx.getSessions()),
   });
   postWorktrees(wv, ctx.getSessions());
+  postOtherAccounts(wv, ctx.getSessions());
   wv.postMessage({ type: "tempSessions", ids: getTempSessionIds() });
   ctx.buildSearchIndex();
 }
@@ -373,6 +376,7 @@ async function handleSessionMessage(
       if (ctx.isIntroRequested()) wv.postMessage({ type: "showIntro" });
       wv.postMessage({ type: "sessions", data: groupSessions(ctx.getSessions()), stats: getStats(ctx.getSessions()) });
       postWorktrees(wv, ctx.getSessions());
+      postOtherAccounts(wv, ctx.getSessions());
           wv.postMessage({ type: "userState", ...loadState() });
       wv.postMessage({ type: "terminalSessions", ids: ctx.terminals.ids() });
       wv.postMessage({ type: "tempSessions", ids: getTempSessionIds() });
@@ -403,6 +407,7 @@ async function handleSessionMessage(
       ctx.setSessions(parseSessions(loadRenames()));
       wv.postMessage({ type: "sessions", data: groupSessions(ctx.getSessions()), stats: getStats(ctx.getSessions()) });
       postWorktrees(wv, ctx.getSessions());
+      postOtherAccounts(wv, ctx.getSessions());
       ctx.buildSearchIndex();
       break;
 
@@ -676,6 +681,10 @@ async function handleSessionMessage(
         if (choice !== "Restore") break;
       }
 
+      // One question for the whole batch, not one per terminal.
+      const copies = await chooseSessionAccounts(toResume.flatMap((id) => byId.get(id) ?? []));
+      if (!copies) break;
+
       // Sequential with a short delay between iterations: VS Code
       // registers a new terminal's tab in tabGroups.all asynchronously,
       // so calling createTerminal() in a tight loop made the second
@@ -689,7 +698,7 @@ async function handleSessionMessage(
       // collapses every session into one panel and only the last survives.
       for (let i = 0; i < toResume.length; i++) {
         if (i > 0) await new Promise((r) => setTimeout(r, 80));
-        await resumeSession(toResume[i], false, sessions, true);
+        await resumeSession(toResume[i], copies.has(toResume[i]), sessions, true, true);
       }
 
       // Focus the already-running terminals only when nothing new was

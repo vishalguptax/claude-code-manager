@@ -413,8 +413,17 @@ function carriesClaudeEnv(t: vscode.Terminal): boolean {
   return Object.entries(CLAUDE_ENV).every(([key, value]) => env[key] === value);
 }
 
-export function createTerminal(name?: string, cwd?: string, sessionId?: string): vscode.Terminal {
-  const empty = name === undefined ? undefined : vscode.window.terminals.find(
+/**
+ * `configDir` runs the terminal's `claude` on another Claude config folder
+ * instead of the one this window reads; such a terminal is always new.
+ */
+export function createTerminal(
+  name?: string,
+  cwd?: string,
+  sessionId?: string,
+  configDir?: string,
+): vscode.Terminal {
+  const empty = name === undefined || configDir ? undefined : vscode.window.terminals.find(
     (t) =>
       t.exitStatus === undefined &&
       !t.state.isInteractedWith &&
@@ -446,11 +455,16 @@ export function createTerminal(name?: string, cwd?: string, sessionId?: string):
   // (empty for the default ~/.claude). Passing them makes the `claude` we
   // launch write where we read even when they came from the official
   // extension's setting, which the integrated terminal never sees.
+  // The storage override is unset with `configDir`: inherited, it would point
+  // the second folder at the first one's login.
+  const env = configDir
+    ? { ...CLAUDE_ENV, CLAUDE_CONFIG_DIR: configDir, CLAUDE_SECURESTORAGE_CONFIG_DIR: null }
+    : CLAUDE_ENV;
   const term = vscode.window.createTerminal({
     ...(name !== undefined ? { name } : {}),
     cwd: cwd || undefined,
     ...(location ? { location } : {}),
-    ...(Object.keys(CLAUDE_ENV).length > 0 ? { env: CLAUDE_ENV } : {}),
+    ...(Object.keys(env).length > 0 ? { env } : {}),
   });
   sentTo.add(term);
   if (sessionId) terminalRegistry?.register(sessionId, term);

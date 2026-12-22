@@ -13,8 +13,18 @@ import type { Session } from "../types";
 import type { HostContext } from "../hostContext";
 
 const resumeSession = vi.fn<
-  (id: string, fork: boolean, sessions: Session[], forceTerminal?: boolean) => Promise<void>
+  (
+    id: string,
+    fork: boolean,
+    sessions: Session[],
+    forceTerminal?: boolean,
+    accountSettled?: boolean,
+  ) => Promise<void>
 >();
+const chooseAccounts = vi.hoisted(() =>
+  vi.fn(async (_s: readonly unknown[]): Promise<ReadonlySet<string> | null> => new Set()),
+);
+vi.mock("../accountGuard", () => ({ chooseSessionAccounts: chooseAccounts }));
 
 const rename = vi.hoisted(() => ({
   prompt: vi.fn(async (): Promise<string | null> => null),
@@ -32,8 +42,7 @@ vi.mock("../commands", async () => {
   const actual = await vi.importActual<typeof import("../commands")>("../commands");
   return {
     ...actual,
-    resumeSession: (id: string, fork: boolean, sessions: Session[], forceTerminal?: boolean) =>
-      resumeSession(id, fork, sessions, forceTerminal),
+    resumeSession: (...args: Parameters<typeof resumeSession>) => resumeSession(...args),
     promptRenameSession: rename.prompt,
     deleteSessionsPermanently: del.run,
   };
@@ -225,6 +234,25 @@ describe("dispatch — resumeMultiple", () => {
     expect(resumeSession.mock.calls.map((c) => c[0])).toEqual(["a", "b", "c"]);
     // forceTerminal — the Claude Code extension chat tab is single-instance.
     expect(resumeSession.mock.calls.every((c) => c[3] === true)).toBe(true);
+  });
+
+  it("asks about accounts once, and forks only the ids chosen for a copy", async () => {
+    chooseAccounts.mockClear();
+    chooseAccounts.mockResolvedValueOnce(new Set(["b"]));
+    const { ctx } = harness([session({ id: "a" }), session({ id: "b" })]);
+    await dispatch({ type: "resumeMultiple", sessionIds: ["a", "b"] }, ctx);
+    expect(chooseAccounts).toHaveBeenCalledTimes(1);
+    expect(resumeSession.mock.calls.map((c) => [c[0], c[1], c[4]])).toEqual([
+      ["a", false, true],
+      ["b", true, true],
+    ]);
+  });
+
+  it("restores nothing when the account question is cancelled", async () => {
+    chooseAccounts.mockResolvedValueOnce(null);
+    const { ctx } = harness([session({ id: "a" })]);
+    await dispatch({ type: "resumeMultiple", sessionIds: ["a"] }, ctx);
+    expect(resumeSession).not.toHaveBeenCalled();
   });
 
   it("explains an empty group instead of doing nothing", async () => {

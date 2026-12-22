@@ -20,6 +20,11 @@ const { CLAUDE_DIR, PROJECTS_DIR, EXPORT_DIR } = vi.hoisted(() => {
 const cliTitlePolicy = vi.hoisted(() => ({ writesTitle: true, fromRename: true }));
 vi.mock("../cliTitle", () => ({ readCliTitlePolicy: () => cliTitlePolicy }));
 
+const chooseAccounts = vi.hoisted(() =>
+  vi.fn(async (): Promise<ReadonlySet<string> | null> => new Set()),
+);
+vi.mock("../accountGuard", () => ({ chooseSessionAccounts: chooseAccounts }));
+
 vi.mock("../../../core/config", () => ({
   CLAUDE_DIR,
   HISTORY_FILE: path.join(CLAUDE_DIR, "history.jsonl"),

@@ -27,6 +27,7 @@ import {
   findWorktreeForBranch,
   clearWorktreeCache,
 } from "../../extension/worktrees";
+import { chooseSessionAccounts } from "./accountGuard";
 import { registerEphemeralTerminal } from "./ephemeralSession";
 import { readCliTitlePolicy, type CliTitlePolicy } from "./cliTitle";
 import { getWorkspace } from "../../extension/workspace";
@@ -120,6 +121,25 @@ export async function newTempSession(onCleaned?: () => void): Promise<void> {
 }
 
 /**
+ * The command that resumes a session, once the user has settled which account
+ * it continues on. `copy` marks a fork, which only the terminal can run. Null
+ * when they cancelled. A session that isn't in the list has no known owner.
+ */
+async function resolveResume(
+  sessionId: string,
+  sess: Session | undefined,
+): Promise<{ cmd: string; copy: boolean } | null> {
+  const copies = await chooseSessionAccounts(sess ? [sess] : []);
+  if (!copies) return null;
+  const copy = copies.has(sessionId);
+  return { cmd: resumeCommand(sessionId, copy), copy };
+}
+
+function resumeCommand(sessionId: string, fork: boolean): string {
+  return `${claudeCli()} --resume ${sessionId}${fork ? " --fork-session" : ""}`;
+}
+
+/**
  * Continue the most recent Claude Code session in the current workspace.
  *
  * CLI path: wraps `claude --continue`, which Claude CLI resolves to the
@@ -153,7 +173,10 @@ export async function continueLastSession(sessions: Session[]): Promise<void> {
   const target = await resolveClaudeTarget(latest);
   if (target === "cancel") return;
 
-  if (target === "extension" && latest) {
+  const resume = latest ? await resolveResume(latest.id, latest) : undefined;
+  if (resume === null) return;
+
+  if (target === "extension" && latest && !resume?.copy) {
     await openSessionInExtension(latest.id);
     return;
   }
@@ -169,7 +192,9 @@ export async function continueLastSession(sessions: Session[]): Promise<void> {
     : newSessionTabName("continue", policy);
   const term = createTerminal(termName, cwd || undefined, latest?.id);
   term.show();
-  runInTerminal(term, `${claudeCli()} --continue`);
+  // A copy names its session: `--continue` picks one itself, and it must be
+  // the one the user just answered for.
+  runInTerminal(term, resume?.copy ? resume.cmd : `${claudeCli()} --continue`);
 }
 
 /**
@@ -401,20 +426,28 @@ export async function resolveClaudeTarget(sess: Session | undefined): Promise<Re
  *     check the branch out in two places); otherwise offer the in-place
  *     `git checkout` / Resume-Anyway flow.
  *   - Same project, no branch issue → consult the resumeIn setting.
+ *
+ * Whichever way it opens here, the account is settled last, so cancelling an
+ * earlier question never leaves the user switched. `accountSettled` skips
+ * that for a caller that already asked (Restore, for the whole batch).
  */
 export async function resumeSession(
   sessionId: string,
   fork: boolean,
   sessions: Session[],
   forceTerminal = false,
+  accountSettled = false,
 ): Promise<void> {
   const sess = sessions.find((s) => s.id === sessionId);
   const cwd = sess?.projectPath ?? "";
   const sessBranch = sess?.branch ?? "";
   const termName = sessionTabName(sess, sessionId, readCliTitlePolicy(cwd || undefined));
-  const cmd = fork
-    ? `${claudeCli()} --resume ${sessionId} --fork-session`
-    : `${claudeCli()} --resume ${sessionId}`;
+  // A fork is already a copy on the current account, which is what Claude Code
+  // accepts without asking.
+  const resolve = async (): Promise<{ cmd: string; copy: boolean } | null> =>
+    fork || accountSettled
+      ? { cmd: resumeCommand(sessionId, fork), copy: fork }
+      : resolveResume(sessionId, sess);
   const ws = getWorkspace();
   // A window with no folder open is no session's project: resuming in place
   // would leave the user in an empty window, so it opens the project instead.
@@ -479,9 +512,11 @@ export async function resumeSession(
         );
         if (!choice) return;
         if (choice === "Open worktree") {
+          const resume = await resolve();
+          if (!resume) return;
           const term = createTerminal(termName, other.path, sessionId);
           term.show();
-          runInTerminal(term, cmd);
+          runInTerminal(term, resume.cmd);
           return;
         }
         // "Resume Anyway" falls through to the router below (resume in place).
@@ -508,11 +543,13 @@ export async function resumeSession(
             );
             return;
           }
+          const resume = await resolve();
+          if (!resume) return;
           const term = createTerminal(termName, cwd, sessionId);
           term.show();
           // validateGitRef admits no quote, space or shell metacharacter, so
           // the ref goes unquoted — cmd would keep single quotes literally.
-          runInTerminal(term, chainCommands(`git checkout ${safe}`, cmd));
+          runInTerminal(term, chainCommands(`git checkout ${safe}`, resume.cmd));
           return;
         }
         // "Resume Anyway" falls through to the router below.
@@ -520,14 +557,17 @@ export async function resumeSession(
     }
   }
 
-  if (target === "extension") {
+  const resume = await resolve();
+  if (!resume) return;
+
+  if (target === "extension" && !resume.copy) {
     await openSessionInExtension(sessionId);
     return;
   }
 
   const term = createTerminal(termName, cwd, sessionId);
   term.show();
-  runInTerminal(term, cmd);
+  runInTerminal(term, resume.cmd);
 }
 
 /**
@@ -561,13 +601,14 @@ export async function createWorktreeForSession(
 
   const wtPath = sess.projectPath;
   const termName = sessionTabName(sess, sessionId, readCliTitlePolicy(wtPath || undefined));
-  const cmd = `${claudeCli()} --resume ${sessionId}`;
 
   // Worktree still on disk → nothing to recreate, just resume in it.
   if (wtPath && fs.existsSync(wtPath)) {
+    const resume = await resolveResume(sessionId, sess);
+    if (!resume) return;
     const term = createTerminal(termName, wtPath, sessionId);
     term.show();
-    runInTerminal(term, cmd);
+    runInTerminal(term, resume.cmd);
     return;
   }
 
@@ -613,6 +654,8 @@ export async function createWorktreeForSession(
     "Recreate & Resume",
   );
   if (confirm !== "Recreate & Resume") return;
+  const resume = await resolveResume(sessionId, sess);
+  if (!resume) return;
 
   try {
     execFileSync("git", ["-C", repoRoot, "worktree", "add", norm, branch], {
@@ -635,7 +678,7 @@ export async function createWorktreeForSession(
 
   const term = createTerminal(termName, norm, sessionId);
   term.show();
-  runInTerminal(term, cmd);
+  runInTerminal(term, resume.cmd);
 }
 
 // VS Code terminal tabs get unreadable past ~24 chars in the side editor —

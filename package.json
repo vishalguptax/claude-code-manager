@@ -116,6 +116,10 @@
         "title": "Claude Code Manager: Switch Account"
       },
       {
+        "command": "claudeManager.newSeparateAccountSession",
+        "title": "Claude Code Manager: New Session on a Separate Account…"
+      },
+      {
         "command": "claudeManager.openExplorer",
         "title": "Claude Code Manager: Open Sessions Explorer"
       },
@@ -331,6 +335,11 @@
           "default": false,
           "description": "Hand renames made in the sidebar to Claude Code, so the name shows in its prompt box, /resume and terminal title, and other sessions can message the session by it. A running session takes the name on its next prompt; any other session when it next starts. This needs a SessionStart and a UserPromptSubmit hook in ~/.claude/settings.json — Claude Code Manager adds them while this is on and removes them when you turn it off. Off, renames stay in the sidebar only. Your first rename asks which you want.",
           "scope": "machine"
+        },
+        "claudeManager.sessions.checkAccountOnResume": {
+          "type": "boolean",
+          "default": true,
+          "description": "Before resuming a session that belongs to another Claude account, ask whether to switch to that account, continue in a copy, or resume as is. Off, Claude Code's own prompt is the only one. Also off while CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG is set."
         },
         "claudeManager.sessions.resumeIn": {
           "type": "string",

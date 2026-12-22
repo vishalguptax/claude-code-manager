@@ -540,6 +540,31 @@ export function listProfiles(): SavedProfile[] {
 }
 
 /**
+ * The freshest saved profile for an account in one organization, or null.
+ * `accountUuid` alone is not enough: the same person can save one profile per
+ * organization, and those share it.
+ */
+export function findProfileForAccount(
+  accountUuid: string,
+  organizationUuid: string,
+): SavedProfile | null {
+  const savedOrganization = (slug: string): unknown => {
+    try {
+      const raw = fs.readFileSync(path.join(PROFILES_DIR, slug, ".claude.json"), "utf-8");
+      return (JSON.parse(raw) as { oauthAccount?: { organizationUuid?: unknown } }).oauthAccount
+        ?.organizationUuid;
+    } catch {
+      return undefined;
+    }
+  };
+  const matches = listProfiles()
+    .filter((p) => p.accountUuid === accountUuid)
+    .filter((p) => !organizationUuid || savedOrganization(p.slug) === organizationUuid)
+    .sort((a, b) => (Date.parse(b.savedAt) || 0) - (Date.parse(a.savedAt) || 0));
+  return matches[0] ?? null;
+}
+
+/**
  * Read the live identity, preferring the access-token claims when the
  * token is a JWT (covers the Claude CLI `/login` window where
  * credentials are rewritten before `.claude.json`). Falls back to

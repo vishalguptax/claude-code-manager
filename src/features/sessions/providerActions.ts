@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 import { pingWebview } from "../diagnostics/healthCheck";
 import type { PanelSink } from "../../extension/panelSink";
 import { postAccountData } from "./accountPush";
+import { postOtherAccounts } from "./sessionOwner";
 import * as path from "path";
 import {
   parseSessions,
@@ -416,6 +417,7 @@ export async function reloadAll(ctx: ProviderActionsContext): Promise<void> {
       stats: getStats(ctx.getSessions()),
     });
     postWorktrees(wv, ctx.getSessions());
+    postOtherAccounts(wv, ctx.getSessions());
     wv.postMessage({ type: "userState", ...loadState() });
     const warning = getLastParseWarning();
     if (warning) wv.postMessage({ type: "error", message: warning });

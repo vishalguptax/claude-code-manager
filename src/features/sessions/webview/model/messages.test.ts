@@ -142,6 +142,14 @@ describe("sessions message handling", () => {
     expect(openTerminalsSignal.value.size).toBe(0);
   });
 
+  it("replaces the other-account labels on each push, so a switch clears them", async () => {
+    const { otherAccountsSignal } = await import("./signals");
+    handleMessage({ type: "otherAccountSessions", labels: { a: "b@x.dev" } } as Message);
+    expect(otherAccountsSignal.value).toEqual({ a: "b@x.dev" });
+    handleMessage({ type: "otherAccountSessions", labels: {} } as Message);
+    expect(otherAccountsSignal.value).toEqual({});
+  });
+
   it("stores the temp-session id set from a tempSessions push", async () => {
     const { tempSessionsSignal } = await import("./signals");
     handleMessage({ type: "tempSessions", ids: ["t1", "t2"] } as Message);

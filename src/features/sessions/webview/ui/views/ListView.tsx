@@ -25,6 +25,7 @@ import {
   detailLoadingSignal,
   filteredSignal,
   openTerminalsSignal,
+  otherAccountsSignal,
   rowsSignal,
   tempSessionsSignal,
   pinnedSignal,
@@ -73,6 +74,7 @@ export function ListView() {
   const query = searchQuerySignal.value;
   const openTerminals = openTerminalsSignal.value;
   const tempSessions = tempSessionsSignal.value;
+  const otherAccounts = otherAccountsSignal.value;
   const archived = archivedSignal.value;
   const worktrees = worktreesSignal.value;
   const workspace = {
@@ -195,6 +197,7 @@ export function ListView() {
                 bulkMode={bulk}
                 hasOpenTerminal={openTerminals.has(row.session.id)}
                 isTemp={tempSessions.has(row.session.id)}
+                otherAccount={otherAccounts[row.session.id]}
                 worktree={worktrees[row.session.id]}
                 isDiffProject={isOtherProject(row.session, workspace)}
                 onSelect={openDetail}

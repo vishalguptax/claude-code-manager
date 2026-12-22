@@ -30,6 +30,7 @@ import {
   setFolderNames,
   setFullTextHits,
   setOpenTerminals,
+  setOtherAccounts,
   setTempSessions,
   setPinned,
   setWorkspacePath,
@@ -111,6 +112,9 @@ export function handleMessage(msg: Message): void {
     }
     case "tempSessions":
       setTempSessions(msg.ids);
+      break;
+    case "otherAccountSessions":
+      setOtherAccounts(msg.labels);
       break;
     case "worktrees":
       // Values pass through the shared protocol as `unknown`; the feature owns

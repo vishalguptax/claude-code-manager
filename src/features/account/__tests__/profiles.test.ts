@@ -1560,3 +1560,32 @@ describe("credentials without an account token", () => {
     expect(readJson(CREDENTIALS_PATH)).toEqual({ mcpOAuth, claudeAiOauth: ACCOUNT_A.creds.claudeAiOauth });
   });
 });
+
+describe("findProfileForAccount", () => {
+  function slot(slug: string, organizationUuid: string, savedAt: string): void {
+    const dir = path.join(PROFILES_DIR, slug);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, ".claude.json"),
+      JSON.stringify({ oauthAccount: { accountUuid: "acct", organizationUuid } }),
+    );
+    fs.writeFileSync(
+      path.join(dir, ".credentials.json"),
+      JSON.stringify({ claudeAiOauth: { accessToken: slug } }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "profile.json"),
+      JSON.stringify({ label: slug, accountUuid: "acct", savedAt }),
+    );
+  }
+
+  it("matches the organization too, and prefers the freshest slot", () => {
+    slot("home", "org-1", "2026-01-03T00:00:00Z");
+    slot("work-old", "org-2", "2026-01-01T00:00:00Z");
+    slot("work-new", "org-2", "2026-01-02T00:00:00Z");
+    expect(P.findProfileForAccount("acct", "org-2")?.slug).toBe("work-new");
+    expect(P.findProfileForAccount("acct", "")?.slug).toBe("home");
+    expect(P.findProfileForAccount("acct", "org-3")).toBeNull();
+    expect(P.findProfileForAccount("other", "org-2")).toBeNull();
+  });
+});

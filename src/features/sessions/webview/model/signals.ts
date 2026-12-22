@@ -196,6 +196,13 @@ export function setTempSessions(ids: string[]): void {
   tempSessionsSignal.value = new Set(ids);
 }
 
+/** Session id → account name, for rows the signed-in account does not own. */
+export const otherAccountsSignal = signal<Record<string, string>>({});
+
+export function setOtherAccounts(labels: Record<string, string>): void {
+  otherAccountsSignal.value = labels;
+}
+
 /** Replace the worktree map from a host `worktrees` push. */
 export function setWorktrees(map: WorktreeMap): void {
   worktreesSignal.value = map;
@@ -716,4 +723,5 @@ export function _resetSessionsSignals(): void {
   restoreCountSignal.value = 4;
   openTerminalsSignal.value = new Set();
   tempSessionsSignal.value = new Set();
+  otherAccountsSignal.value = {};
 }

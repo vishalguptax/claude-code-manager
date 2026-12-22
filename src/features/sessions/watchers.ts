@@ -14,6 +14,7 @@
 import * as vscode from "vscode";
 import type { PanelSink } from "../../extension/panelSink";
 import { postAccountData } from "./accountPush";
+import { postOtherAccounts } from "./sessionOwner";
 import * as path from "path";
 import * as fs from "fs";
 import {
@@ -208,6 +209,7 @@ export function createWatchers(ctx: WatcherContext): vscode.Disposable {
         if (wv) {
           // Unsolicited watcher push — dedupe identical payloads.
           postAccountData(wv, data, true);
+          postOtherAccounts(wv, ctx.getSessions());
         }
       } catch (err) {
         console.warn("[claude-manager] account reparse failed:", err);
@@ -324,6 +326,7 @@ export function createWatchers(ctx: WatcherContext): vscode.Disposable {
       stats: getStats(ctx.getSessions()),
     });
     wv.postMessage({ type: "tempSessions", ids: getTempSessionIds() });
+    postOtherAccounts(wv, ctx.getSessions());
     const warning = getLastParseWarning();
     if (warning) wv.postMessage({ type: "error", message: warning });
     ctx.buildSearchIndex();
@@ -393,6 +396,7 @@ export function createWatchers(ctx: WatcherContext): vscode.Disposable {
           stats: getStats(sessions),
         });
         wv.postMessage({ type: "tempSessions", ids: getTempSessionIds() });
+        postOtherAccounts(wv, sessions);
         ctx.buildSearchIndex();
       } catch (err) {
         console.warn("[claude-manager] sessions reparse failed:", err);

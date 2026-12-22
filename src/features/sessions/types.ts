@@ -80,6 +80,15 @@ export interface Session {
    * follow the title `claude` writes, which then shows this same name.
    */
   nameSource?: CliNameSource;
+  /** Account the conversation belongs to. Absent when the transcript doesn't say. */
+  owner?: SessionOwner;
+}
+
+/** The account and organization Claude Code recorded a conversation under. */
+export interface SessionOwner {
+  accountUuid: string;
+  /** Empty when the record named no organization. */
+  organizationUuid: string;
 }
 
 /** The CLI-written titles a session name can come from. */
@@ -348,7 +357,9 @@ export type ExtensionMessage =
    * Session IDs currently backed by a temp (ephemeral) run — the webview
    * marks these rows with a "Temp" badge and offers "Make permanent".
    */
-  | { type: "tempSessions"; ids: string[] };
+  | { type: "tempSessions"; ids: string[] }
+  /** Session id → account name, for sessions the signed-in account doesn't own. */
+  | { type: "otherAccountSessions"; labels: Record<string, string> };
 
 /** Messages sent from the webview to the extension host. */
 export type WebviewMessage =

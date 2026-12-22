@@ -63,6 +63,8 @@ export interface SessionItemProps {
    * unremarkable default).
    */
   worktree?: WorktreeRef;
+  /** Name of the account that owns this session, when it isn't the signed-in one. */
+  otherAccount?: string;
   onSelect: (id: string) => void;
   onResume: (id: string) => void;
   onView: (id: string) => void;
@@ -81,6 +83,7 @@ export function SessionItem({
   isTemp,
   isDiffProject,
   worktree,
+  otherAccount,
   onSelect,
   onResume,
   onView,
@@ -213,6 +216,13 @@ export function SessionItem({
             variant="temp"
             text="Temp"
             title="Temp session — its transcript is deleted when the terminal closes. Right-click → Make permanent to keep it."
+          />
+        ) : null}
+        {otherAccount ? (
+          <Tag
+            icon="circle-user"
+            text={otherAccount}
+            title={`Belongs to ${otherAccount}, not the account you're signed in to. Resume lets you choose how to continue.`}
           />
         ) : null}
         {wt ? (

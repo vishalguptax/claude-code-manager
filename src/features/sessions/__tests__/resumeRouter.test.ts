@@ -6,6 +6,12 @@ import * as vscode from "vscode";
 const cliTitlePolicy = vi.hoisted(() => ({ writesTitle: true, fromRename: true }));
 vi.mock("../cliTitle", () => ({ readCliTitlePolicy: () => cliTitlePolicy }));
 
+/** Ids the account question answers "copy" for; null = the user cancelled. */
+const account = vi.hoisted(() => ({
+  choose: vi.fn(async (_sessions: readonly unknown[]): Promise<ReadonlySet<string> | null> => new Set()),
+}));
+vi.mock("../accountGuard", () => ({ chooseSessionAccounts: account.choose }));
+
 vi.mock("../../../core/config", () => ({
   CLAUDE_DIR: "/tmp/irrelevant",
   HISTORY_FILE: "/tmp/irrelevant/history.jsonl",
@@ -47,7 +53,7 @@ vi.mock("../../../extension/worktrees", () => ({
 }));
 
 // Import under test AFTER mocks.
-import { resumeSession } from "../commands";
+import { continueLastSession, resumeSession } from "../commands";
 import type { Session } from "../types";
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -117,6 +123,7 @@ function mockResumeIn(value: string): void {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  account.choose.mockReset().mockResolvedValue(new Set());
   sentText = [];
   termNames = [];
   extensionPresent = false;
@@ -404,5 +411,61 @@ describe("terminal tab name", () => {
       await resumeInTerminal(makeSession({ name: "Parser rewrite", nameSource: "ai-title" }));
       expect(termNames).toEqual(["Parser rewrite"]);
     });
+  });
+});
+
+describe("account check", () => {
+  function setup(resumeIn = "terminal"): Session {
+    const sess = makeSession();
+    mockSameWorkspace(sess);
+    extensionPresent = resumeIn === "extension";
+    mockBranch("main");
+    mockResumeIn(resumeIn);
+    return sess;
+  }
+
+  it("opens nothing when the user cancels", async () => {
+    const sess = setup();
+    account.choose.mockResolvedValue(null);
+    await resumeSession(sess.id, false, [sess]);
+    await continueLastSession([sess]);
+    expect(sentText).toEqual([]);
+  });
+
+  it("forks when the user picks a copy, for Resume and Continue alike", async () => {
+    const sess = setup();
+    account.choose.mockResolvedValue(new Set([sess.id]));
+    await resumeSession(sess.id, false, [sess]);
+    await continueLastSession([sess]);
+    const fork = "claude --resume sess-1 --fork-session";
+    expect(sentText).toEqual([fork, fork]);
+  });
+
+  it("runs a copy in the terminal even when sessions open in the extension", async () => {
+    const sess = setup("extension");
+    account.choose.mockResolvedValue(new Set([sess.id]));
+    await resumeSession(sess.id, false, [sess]);
+    expect(sentText).toEqual(["claude --resume sess-1 --fork-session"]);
+  });
+
+  it("keeps plain --continue when nothing needs asking", async () => {
+    const sess = setup();
+    await continueLastSession([sess]);
+    expect(sentText).toEqual(["claude --continue"]);
+  });
+
+  it("does not ask for a fork, or when the caller already settled it", async () => {
+    const sess = setup();
+    await resumeSession(sess.id, true, [sess]);
+    await resumeSession(sess.id, false, [sess], true, true);
+    expect(account.choose).not.toHaveBeenCalled();
+  });
+
+  it("asks after the branch question, so cancelling that never switches accounts", async () => {
+    const sess = setup();
+    mockBranch("other");
+    vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue(undefined as never);
+    await resumeSession(sess.id, false, [sess]);
+    expect(account.choose).not.toHaveBeenCalled();
   });
 });

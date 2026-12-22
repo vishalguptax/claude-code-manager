@@ -24,7 +24,7 @@ export interface CliTitlePolicy {
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
 
 /** Claude Code's reading of a boolean env var. */
-function envTruthy(value: unknown): boolean {
+export function envTruthy(value: unknown): boolean {
   return typeof value === "string" && TRUTHY.has(value.trim().toLowerCase());
 }
 

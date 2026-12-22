@@ -259,6 +259,7 @@ describe("parseMessage — host to webview", () => {
     roundTrip({ type: "quotaData", result: { ok: true } });
     roundTrip({ type: "terminalSessions", ids: ["a", "b"] });
     roundTrip({ type: "tempSessions", ids: ["t1", "t2"] });
+    roundTrip({ type: "otherAccountSessions", labels: { s1: "b@x.dev" } });
     roundTrip({
       type: "worktrees",
       map: {

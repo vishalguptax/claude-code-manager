@@ -7,6 +7,11 @@ import type { WorktreeRef } from "../../../extension/worktrees";
 const cliTitlePolicy = vi.hoisted(() => ({ writesTitle: true, fromRename: true }));
 vi.mock("../cliTitle", () => ({ readCliTitlePolicy: () => cliTitlePolicy }));
 
+const chooseAccounts = vi.hoisted(() =>
+  vi.fn(async (): Promise<ReadonlySet<string> | null> => new Set()),
+);
+vi.mock("../accountGuard", () => ({ chooseSessionAccounts: chooseAccounts }));
+
 vi.mock("../../../core/config", () => ({
   CLAUDE_DIR: "/tmp/irrelevant",
   HISTORY_FILE: "/tmp/irrelevant/history.jsonl",
@@ -103,6 +108,7 @@ function forceTerminalResumeIn(): void {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  chooseAccounts.mockReset().mockResolvedValue(new Set());
   terminalCalls = [];
   clearWorktreeCache.mockReset();
   mockCurrentBranch = "main";

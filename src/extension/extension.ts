@@ -36,6 +36,7 @@ import {
   watchTerminalLinkingSetting,
 } from "../features/sessions/sessionTapPolicy";
 import { syncRenameHook, watchRenameSetting } from "../features/sessions/sessionRenamePolicy";
+import { newSeparateAccountSession } from "../features/sessions/separateAccount";
 import { startActiveSessionWatcher } from "../features/sessions/activeSessionWatcher";
 import { exportBrain } from "../features/brain/exporter";
 import { importBrain, previewConflicts, readManifest } from "../features/brain/importer";
@@ -208,6 +209,14 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscode.commands.executeCommand(`${focusViewId()}.focus`);
       provider.openAccountSwitcher();
     }),
+  );
+
+  // Start Claude on a second account beside the current one. No panel needed:
+  // the session runs in its own config folder, which the sidebar can't show.
+  context.subscriptions.push(
+    vscode.commands.registerCommand("claudeManager.newSeparateAccountSession", () =>
+      newSeparateAccountSession(),
+    ),
   );
 
   // Replay the welcome tour, which otherwise plays once per install. Also

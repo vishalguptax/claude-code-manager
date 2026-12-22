@@ -59,6 +59,15 @@ function renderItem(s: Session, props: Partial<Parameters<typeof SessionItem>[0]
   );
 }
 
+describe("other-account label", () => {
+  it("names the owning account, and stays off the signed-in account's rows", () => {
+    const other = renderItem(session({ id: "a" }), { otherAccount: "b@x.dev" });
+    expect(other.getByText("b@x.dev").parentElement?.title).toContain("Belongs to b@x.dev");
+    other.unmount();
+    expect(renderItem(session({ id: "a" })).queryByTitle(/Belongs to/)).toBeNull();
+  });
+});
+
 describe("liveTitleForStatus", () => {
   it("maps known statuses", () => {
     expect(liveTitleForStatus("busy")).toBe("Session is busy");

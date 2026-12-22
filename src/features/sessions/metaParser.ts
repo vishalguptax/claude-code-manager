@@ -22,6 +22,8 @@ import {
 import { LRU } from "../../core/lru";
 import { createLineDecoder } from "../../core/lineDecoder";
 import { openFileNoFollow } from "../../core/safeOpen";
+import { ownerFromEntry } from "./sessionOwner";
+import type { SessionOwner } from "./types";
 
 /** Maximum bytes to read from a session file when extracting name hints (rename/summary). */
 const NAME_HINT_READ_BYTES = 256 * 1024; // 256 KB — covers most sessions
@@ -234,6 +236,8 @@ export interface SessionMeta {
    * the generated `aiTitle`.
    */
   customTitle: string;
+  /** Latest `session-owner` record: continuing on another account moves the session. */
+  owner?: SessionOwner;
 }
 
 /**
@@ -325,7 +329,7 @@ export function invalidateSessionFileIndex(): void {
 }
 
 function computeSessionMeta(filePath: string): SessionMeta {
-  const result = {
+  const result: SessionMeta = {
     branch: "",
     entrypoint: "",
     rename: "",
@@ -399,6 +403,8 @@ function processMetaChunk(
           result.branch = entry.gitBranch;
         }
       }
+
+      result.owner = ownerFromEntry(entry) ?? result.owner;
 
       // Entrypoint only exists in early lines — never overwrite
       if (typeof entry.entrypoint === "string" && !result.entrypoint) {

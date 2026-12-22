@@ -5,6 +5,11 @@ import * as vscode from "vscode";
 const cliTitlePolicy = vi.hoisted(() => ({ writesTitle: true, fromRename: true }));
 vi.mock("../cliTitle", () => ({ readCliTitlePolicy: () => cliTitlePolicy }));
 
+const chooseAccounts = vi.hoisted(() =>
+  vi.fn(async (): Promise<ReadonlySet<string> | null> => new Set()),
+);
+vi.mock("../accountGuard", () => ({ chooseSessionAccounts: chooseAccounts }));
+
 vi.mock("../../../core/config", () => ({
   CLAUDE_DIR: "/tmp/irrelevant",
   HISTORY_FILE: "/tmp/irrelevant/history.jsonl",
@@ -80,6 +85,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  chooseAccounts.mockReset().mockResolvedValue(new Set());
   existing = new Set();
   execFileSync.mockReset();
   terminalCalls = [];
@@ -205,5 +211,25 @@ describe("createWorktreeForSession", () => {
     await createWorktreeForSession("missing", []);
     expect(err).toHaveBeenCalledWith(expect.stringContaining("Session not found"));
     expect(execFileSync).not.toHaveBeenCalled();
+  });
+});
+
+describe("createWorktreeForSession — account check", () => {
+  it("touches nothing on disk when the user cancels the account question", async () => {
+    const sess = makeSession();
+    existing = new Set(["/repo", "/repo/.git"]);
+    vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue("Recreate & Resume" as never);
+    chooseAccounts.mockResolvedValue(null);
+    await createWorktreeForSession(sess.id, [sess]);
+    expect(execFileSync).not.toHaveBeenCalled();
+    expect(terminalCalls).toEqual([]);
+  });
+
+  it("resumes a copy in a worktree that is still there", async () => {
+    const sess = makeSession();
+    existing = new Set([sess.projectPath]);
+    chooseAccounts.mockResolvedValue(new Set([sess.id]));
+    await createWorktreeForSession(sess.id, [sess]);
+    expect(terminalCalls[0].sent).toEqual(["claude --resume sess-1 --fork-session"]);
   });
 });

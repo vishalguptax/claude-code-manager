@@ -373,6 +373,10 @@ const tempSessions = v.object({
   type: v.literal("tempSessions"),
   ids: v.array(v.string()),
 });
+const otherAccountSessions = v.object({
+  type: v.literal("otherAccountSessions"),
+  labels: v.record(v.string(), v.string()),
+});
 // Worktree map values pass through as `unknown` — the sessions feature owns
 // and narrows the WorktreeRef shape (mirrors the `sessions` data: unknown).
 const worktrees = v.object({
@@ -587,6 +591,7 @@ export const messageSchema = v.variant("type", [
   openFile,
   terminalSessions,
   tempSessions,
+  otherAccountSessions,
   worktrees,
   createWorktree,
   viewTerminal,

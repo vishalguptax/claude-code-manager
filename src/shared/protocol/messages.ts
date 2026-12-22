@@ -222,6 +222,7 @@ export type Message =
   | { type: "quotaData"; result: unknown }
   | { type: "terminalSessions"; ids: string[] }
   | { type: "tempSessions"; ids: string[] }
+  | { type: "otherAccountSessions"; labels: Record<string, string> }
   /**
    * Git-worktree metadata for the current session list, keyed by session id.
    * Posted after the `sessions` message so the list renders instantly and
@@ -408,6 +409,7 @@ export const HOST_MESSAGE_TYPES: readonly HostMessage["type"][] = [
   "quotaData",
   "terminalSessions",
   "tempSessions",
+  "otherAccountSessions",
   "worktrees",
   "checkpointSessions",
   "checkpoints",
