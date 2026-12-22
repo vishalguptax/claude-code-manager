@@ -337,6 +337,7 @@ const fullTextResults = v.object({
   type: v.literal("fullTextResults"),
   query: v.string(),
   ids: v.array(v.string()),
+  lines: v.record(v.string(), v.string()),
 });
 const searchIndexReady = v.object({ type: v.literal("searchIndexReady") });
 const errorMsg = v.object({ type: v.literal("error"), message: v.string() });

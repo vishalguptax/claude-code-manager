@@ -40,6 +40,7 @@ import {
   renameFocused,
   searchPendingSignal,
   searchQuerySignal,
+  searchTextSignal,
   selectedItemsSignal,
   selectedSessionIdsSignal,
   toggleArchiveSelection,
@@ -71,7 +72,7 @@ export function ExplorerTopBar() {
       />
       <div class="xp-search">
         <SearchInput
-          value={searchQuerySignal.value}
+          value={searchTextSignal.value}
           onInput={applySearchQuery}
           debounceMs={SEARCH_DEBOUNCE_MS}
           placeholder={`Search ${locationLabel(loc)}`}

@@ -8,7 +8,6 @@ import {
   currentBranchSignal,
   currentProjectSignal,
   filterBranchSignal,
-  filterDateSignal,
   filterProjectSignal,
   filterWorktreeSignal,
   filteredSignal,
@@ -37,8 +36,17 @@ import {
   rowsSignal,
   searchQuerySignal,
   selectAll,
+  selectTab,
   selectionSignal,
   sessionsSignal,
+  setFolderNames,
+  showArchivedSignal,
+  tabSignal,
+  toggleArchive,
+  archivedCountSignal,
+  archivedSignal,
+  bulkModeSignal,
+  otherProjectMatchesSignal,
   setBulkMode,
   setFullTextHits,
   setPinned,
@@ -95,7 +103,7 @@ describe("sessions signals", () => {
       ];
       currentProjectSignal.value = "alpha";
       filterProjectSignal.value = "current";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       expect(getFiltered().map((s) => s.id)).toEqual(["a"]);
     });
 
@@ -103,7 +111,7 @@ describe("sessions signals", () => {
       sessionsSignal.value = [session({ id: "a" }), session({ id: "b" })];
       currentProjectSignal.value = "";
       filterProjectSignal.value = "current";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       expect(getFiltered()).toHaveLength(2);
     });
 
@@ -114,13 +122,13 @@ describe("sessions signals", () => {
       ];
       setWorkspacePath("");
       filterProjectSignal.value = "current";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       expect(getFiltered()).toEqual([]);
       filterProjectSignal.value = "all";
       expect(getFiltered()).toHaveLength(2);
     });
 
-    it("sorts pinned first then by most recent endTime", () => {
+    it("sorts by most recent activity, pinned or not", () => {
       sessionsSignal.value = [
         session({ id: "old", endTime: 100 }),
         session({ id: "new", endTime: 900 }),
@@ -128,48 +136,65 @@ describe("sessions signals", () => {
       ];
       pinnedSignal.value = new Set(["pinnedOld"]);
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
-      expect(getFiltered().map((s) => s.id)).toEqual(["pinnedOld", "new", "old"]);
+      tabSignal.value = "all";
+      expect(getFiltered().map((s) => s.id)).toEqual(["new", "old", "pinnedOld"]);
     });
 
-    it("recent mode caps unpinned at 20 but keeps pinned", () => {
-      const many = Array.from({ length: 30 }, (_, i) =>
-        session({ id: `s${i}`, endTime: i }),
-      );
-      sessionsSignal.value = [...many, session({ id: "pin", endTime: -1 })];
+    it("Recent is the 20 newest plus everything running — pins and folders earn no place", () => {
+      sessionsSignal.value = [
+        ...Array.from({ length: 30 }, (_, i) => session({ id: `s${i}`, endTime: i + 10 })),
+        session({ id: "pin", endTime: 1 }),
+        session({ id: "filed", endTime: 2 }),
+        session({ id: "live", endTime: 3, isLive: true }),
+      ];
       pinnedSignal.value = new Set(["pin"]);
-      filterProjectSignal.value = "all";
-      filterDateSignal.value = "recent";
-      const out = getFiltered();
-      expect(out[0]?.id).toBe("pin");
-      // 20 unpinned + 1 pinned
-      expect(out).toHaveLength(21);
-    });
-
-    it("recent mode keeps filed sessions past the 20 cap", () => {
-      const many = Array.from({ length: 30 }, (_, i) =>
-        session({ id: `s${i}`, endTime: i }),
-      );
-      sessionsSignal.value = [...many, session({ id: "filed", endTime: -1 })];
       foldersSignal.value = new Map([["filed", "Work"]]);
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "recent";
-      const out = getFiltered();
-      expect(out.map((s) => s.id)).toContain("filed");
+      const out = getFiltered().map((s) => s.id);
       expect(out).toHaveLength(21);
+      expect(out[0]).toBe("s29");
+      expect(out).toContain("live");
+      expect(out).not.toContain("pin");
+      expect(out).not.toContain("filed");
     });
 
-    it("week filter keeps a filed session older than the window", () => {
-      const now = Date.now();
+    it("Saved holds pinned and filed sessions of any age", () => {
       sessionsSignal.value = [
-        session({ id: "fresh", endTime: now }),
-        session({ id: "filedOld", endTime: now - 14 * 86400000 }),
-        session({ id: "unfiledOld", endTime: now - 14 * 86400000 }),
+        session({ id: "plain", endTime: 3 }),
+        session({ id: "pin", endTime: 2 }),
+        session({ id: "filed", endTime: 1 }),
       ];
-      foldersSignal.value = new Map([["filedOld", "Work"]]);
+      pinnedSignal.value = new Set(["pin"]);
+      foldersSignal.value = new Map([["filed", "Work"]]);
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "week";
-      expect(getFiltered().map((s) => s.id)).toEqual(["fresh", "filedOld"]);
+      tabSignal.value = "saved";
+      expect(getFiltered().map((s) => s.id)).toEqual(["pin", "filed"]);
+    });
+
+    it("a search covers every session, whatever tab it starts from", () => {
+      sessionsSignal.value = [
+        session({ id: "plain", searchHaystack: "widget", endTime: 2 }),
+        session({ id: "pin", searchHaystack: "widget", endTime: 1 }),
+      ];
+      pinnedSignal.value = new Set(["pin"]);
+      filterProjectSignal.value = "all";
+      tabSignal.value = "saved";
+      searchQuerySignal.value = "widget";
+      expect(getFiltered().map((s) => s.id)).toEqual(["plain", "pin"]);
+    });
+
+    it("counts matches the project filter hides", () => {
+      sessionsSignal.value = [
+        session({ id: "here", projectKey: "alpha", searchHaystack: "widget" }),
+        session({ id: "there", projectKey: "beta", searchHaystack: "widget" }),
+        session({ id: "no", projectKey: "beta", searchHaystack: "gadget" }),
+      ];
+      currentProjectSignal.value = "alpha";
+      expect(otherProjectMatchesSignal.value).toBe(0);
+      searchQuerySignal.value = "widget";
+      expect(otherProjectMatchesSignal.value).toBe(1);
+      filterProjectSignal.value = "all";
+      expect(otherProjectMatchesSignal.value).toBe(0);
     });
 
     it("bypasses the recent-20 cap while a search query is active", () => {
@@ -178,7 +203,7 @@ describe("sessions signals", () => {
       );
       sessionsSignal.value = many;
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "recent";
+      tabSignal.value = "recent";
       searchQuerySignal.value = "widget";
       // Without the search-bypass this would clamp to 20; every match must show.
       expect(getFiltered()).toHaveLength(30);
@@ -192,7 +217,7 @@ describe("sessions signals", () => {
       ];
       pinnedSignal.value = new Set(["pinnedOnY"]);
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       filterBranchSignal.value = "x";
       expect(getFiltered().map((s) => s.id)).toEqual(["onX"]);
     });
@@ -203,7 +228,7 @@ describe("sessions signals", () => {
         session({ id: "b", branch: "" }),
       ];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       filterBranchSignal.value = "(no branch)";
       expect(getFiltered().map((s) => s.id)).toEqual(["b"]);
     });
@@ -214,7 +239,7 @@ describe("sessions signals", () => {
         session({ id: "b", searchHaystack: "unrelated" }),
       ];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       searchQuerySignal.value = "parser";
       expect(getFiltered().map((s) => s.id)).toEqual(["a"]);
     });
@@ -225,7 +250,7 @@ describe("sessions signals", () => {
         session({ id: "body", searchHaystack: "nothing here" }),
       ];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       searchQuerySignal.value = "deploy";
       setFullTextHits("deploy", ["body"]);
       expect(getFiltered().map((s) => s.id).sort()).toEqual(["body", "meta"]);
@@ -253,7 +278,7 @@ describe("sessions signals", () => {
     it("ignores stale full-text hits for a superseded query", () => {
       sessionsSignal.value = [session({ id: "body", searchHaystack: "x" })];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       searchQuerySignal.value = "current";
       // Reply for an old query must not leak in.
       setFullTextHits("old", ["body"]);
@@ -265,7 +290,7 @@ describe("sessions signals", () => {
     it("reuses the cached filtered list across a non-filter signal change", () => {
       sessionsSignal.value = [session({ id: "a" }), session({ id: "b" })];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       const first = filteredSignal.value;
       // selection is not read by getFiltered → must NOT recompute (same ref).
       selectionSignal.value = new Set(["a"]);
@@ -282,7 +307,7 @@ describe("sessions signals", () => {
         session({ id: "b", searchHaystack: "widget", endTime: now - 5 * 86400000 }),
       ];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       searchQuerySignal.value = "widget";
       const rows = rowsSignal.value;
       expect(rows.every((r) => r.kind === "session")).toBe(true);
@@ -295,7 +320,7 @@ describe("sessions signals", () => {
     it("rowsSignal is memoized against non-filter changes too", () => {
       sessionsSignal.value = [session({ id: "a", endTime: Date.now() })];
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       const rows1 = rowsSignal.value;
       selectionSignal.value = new Set(["a"]);
       expect(rowsSignal.value).toBe(rows1);
@@ -514,7 +539,7 @@ describe("sessions signals", () => {
       // Workspace is the feat worktree → "current" spans the whole repo.
       workspacePathSignal.value = "/repo/feat";
       filterProjectSignal.value = "current";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       expect(getFiltered().map((s) => s.id).sort()).toEqual(["feat", "hotfix", "main"]);
     });
 
@@ -525,7 +550,7 @@ describe("sessions signals", () => {
       ];
       setWorktrees({ feat: ref({ path: "/repo/feat", repoRoot: "/repo" }) });
       filterProjectSignal.value = "/repo";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       expect(getFiltered().map((s) => s.id)).toEqual(["feat"]);
     });
 
@@ -540,7 +565,7 @@ describe("sessions signals", () => {
         u: ref({ kind: "user" }),
       });
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       filterWorktreeSignal.value = "claude";
       expect(getFiltered().map((s) => s.id)).toEqual(["c"]);
       filterWorktreeSignal.value = "user";
@@ -558,7 +583,7 @@ describe("sessions signals", () => {
       ];
       currentProjectSignal.value = "alpha";
       filterProjectSignal.value = "current";
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       expect(getFiltered().map((s) => s.id)).toEqual(["a"]);
     });
 
@@ -598,6 +623,32 @@ describe("sessions signals", () => {
       _resetSessionsSignals();
       expect(worktreesSignal.value).toEqual({});
       expect(filterWorktreeSignal.value).toBe("all");
+    });
+  });
+
+  describe("tabs and the archive", () => {
+    it("switching tabs leaves the archive and drops the bulk selection", () => {
+      tabSignal.value = "all";
+      toggleArchive();
+      expect(showArchivedSignal.value).toBe(true);
+      setBulkMode(true);
+      selectAll(["a"]);
+      selectTab("recent");
+      expect(tabSignal.value).toBe("recent");
+      expect(showArchivedSignal.value).toBe(false);
+      expect(bulkModeSignal.value).toBe(false);
+      expect(selectionSignal.value.size).toBe(0);
+    });
+
+    it("counts archived sessions without showing them", () => {
+      sessionsSignal.value = [session({ id: "a" }), session({ id: "b" })];
+      archivedSignal.value = new Set(["b"]);
+      filterProjectSignal.value = "all";
+      tabSignal.value = "all";
+      expect(archivedCountSignal.value).toBe(1);
+      expect(getFiltered().map((s) => s.id)).toEqual(["a"]);
+      toggleArchive();
+      expect(getFiltered().map((s) => s.id)).toEqual(["b"]);
     });
   });
 
@@ -660,9 +711,7 @@ describe("sessions signals", () => {
 
   describe("allGroupsCollapsed", () => {
     it("is false while any section on screen is still open", () => {
-      // Both filters opened: "recent" would drop the older session and the
-      // project scope would drop both, leaving nothing to prove.
-      filterDateSignal.value = "all";
+      tabSignal.value = "all";
       filterProjectSignal.value = "all";
       sessionsSignal.value = [
         session({ id: "a", endTime: Date.now() }),
@@ -676,16 +725,15 @@ describe("sessions signals", () => {
       expect(allGroupsCollapsed.value).toBe(true);
     });
 
-    it("tracks a folder section by its key, apart from a same-named date section", () => {
-      filterDateSignal.value = "all";
+    it("tracks a folder section by its key, apart from a same-named section", () => {
+      tabSignal.value = "saved";
       filterProjectSignal.value = "all";
-      sessionsSignal.value = [
-        session({ id: "a", endTime: Date.now() }),
-        session({ id: "b", endTime: Date.now() }),
-      ];
-      setFolders({ b: "Today" });
-      expect(groupKeysSignal.value).toEqual(["Today", "folder:Today"]);
-      setGroupsCollapsed(["folder:Today"], true);
+      sessionsSignal.value = [session({ id: "a" }), session({ id: "b" })];
+      setPinned(["a"]);
+      setFolders({ b: "Pinned" });
+      setFolderNames(["Pinned"]);
+      expect(groupKeysSignal.value).toEqual(["Pinned", "folder:Pinned"]);
+      setGroupsCollapsed(["folder:Pinned"], true);
       expect(allGroupsCollapsed.value).toBe(false);
     });
 
@@ -709,12 +757,12 @@ describe("sessions signals", () => {
       };
     }
 
-    it("round-trips project/date/branch across a simulated reload", () => {
+    it("round-trips project/tab/branch across a simulated reload", () => {
       initPersistence(makeApi());
       initFilterPersistence();
       // User changes filters — the effect writes them through.
       filterProjectSignal.value = "all";
-      filterDateSignal.value = "month";
+      tabSignal.value = "saved";
       filterBranchSignal.value = "feature/x";
       stopFilterPersistence();
 
@@ -723,7 +771,7 @@ describe("sessions signals", () => {
       expect(filterProjectSignal.value).toBe("current");
       loadPersistedFilters();
       expect(filterProjectSignal.value).toBe("all");
-      expect(filterDateSignal.value).toBe("month");
+      expect(tabSignal.value).toBe("saved");
       expect(filterBranchSignal.value).toBe("feature/x");
     });
 
@@ -731,7 +779,7 @@ describe("sessions signals", () => {
       initPersistence(makeApi());
       loadPersistedFilters();
       expect(filterProjectSignal.value).toBe("current");
-      expect(filterDateSignal.value).toBe("recent");
+      expect(tabSignal.value).toBe("recent");
       expect(filterBranchSignal.value).toBe("all");
     });
 
@@ -787,7 +835,7 @@ describe("sessions signals", () => {
       initFilterPersistence(); // eager run must NOT write
       applyDefaultFilters("month", "all"); // host settings arrive after ready
       stopFilterPersistence();
-      expect(filterDateSignal.value).toBe("month");
+      expect(tabSignal.value).toBe("all");
       expect(filterProjectSignal.value).toBe("all");
     });
   });

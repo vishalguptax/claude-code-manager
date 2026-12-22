@@ -12,7 +12,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { normPath } from "../../../../core/utils";
 import { getPersisted, setPersisted } from "../../../../webview/persistence";
-import type { DateFilter, View } from "../../../../webview/types";
+import type { View } from "../../../../webview/types";
 import type { Session, SessionDetail, Stats, WorktreeRef } from "../../types";
 import {
   type BranchOption,
@@ -24,11 +24,11 @@ import {
   type FilterScope,
   buildBranchOptions,
   buildProjectOptions,
-  buildRows,
+  buildSavedRows,
+  buildTimeRows,
   buildWorktreeOptions,
   currentRepoRoot,
   hasWorktrees,
-  isKept,
   listBranches,
   matchesProject,
   matchesScope,
@@ -62,7 +62,13 @@ export const archivedSignal = signal<Set<string>>(new Set());
 export const foldersSignal = signal<Map<string, string>>(new Map());
 /** Every folder the user made, empty ones included, sorted for display. */
 export const folderNamesSignal = signal<string[]>([]);
-/** When on, the list shows the archive instead of the live sessions. */
+/**
+ * The list's tabs. Recent is for picking work back up, Saved holds what the
+ * user pinned or filed, All is the whole history.
+ */
+export type SessionTab = "recent" | "saved" | "all";
+export const tabSignal = signal<SessionTab>("recent");
+/** When on, the All tab shows the archive instead of the live sessions. */
 export const showArchivedSignal = signal(false);
 /** Currently open detail, or null when on the list. */
 export const detailSignal = signal<SessionDetail | null>(null);
@@ -73,13 +79,24 @@ export const viewSignal = signal<View>("list");
 /** Selected session id (highlights the row whose detail is open). */
 export const selectedIdSignal = signal<string | null>(null);
 
-/** Lowercased metadata search query. Empty = no search. */
+/** The live query in the form search compares in. Empty = no search. */
 export const searchQuerySignal = signal<string>("");
+/**
+ * What is typed in the search box, untouched. The box shows this rather than
+ * the query: fed the trimmed query back, it lost the space you had just typed
+ * whenever you paused mid-phrase, turning "fix login" into "fixlogin".
+ */
+export const searchTextSignal = signal<string>("");
+/** Transcript hits for `query`, with the text around the first match in each. */
+interface FullTextHits {
+  query: string;
+  ids: ReadonlySet<string>;
+  /** Session id → matching line. */
+  lines: Readonly<Record<string, string>>;
+}
+const NO_HITS: FullTextHits = { query: "", ids: new Set(), lines: {} };
 /** Full-text (transcript) hits keyed to the query that produced them. */
-export const fullTextSignal = signal<{ query: string; ids: Set<string> }>({
-  query: "",
-  ids: new Set(),
-});
+export const fullTextSignal = signal<FullTextHits>(NO_HITS);
 /**
  * True while a host transcript scan is in flight for the current query.
  * The list shows metadata (haystack) matches immediately; full-text hits
@@ -114,8 +131,6 @@ export const searchPendingSignal = computed<boolean>(
 
 /** Active project filter: "current", "all", or a concrete project name. */
 export const filterProjectSignal = signal<string>("current");
-/** Active date filter. */
-export const filterDateSignal = signal<DateFilter>("recent");
 /** Active branch filter: "all" or a concrete branch name. */
 export const filterBranchSignal = signal<string>("all");
 /** Active worktree-kind filter: "all", "main", "claude", or "user". */
@@ -270,9 +285,13 @@ export function setFolderNames(names: string[]): void {
  * query. Replies for a superseded query are dropped so a slow host scan
  * cannot resurrect stale matches after the user has typed further.
  */
-export function setFullTextHits(query: string, ids: string[]): void {
+export function setFullTextHits(
+  query: string,
+  ids: string[],
+  lines: Record<string, string> = {},
+): void {
   if (query !== searchQuerySignal.value) return;
-  fullTextSignal.value = { query, ids: new Set(ids) };
+  fullTextSignal.value = { query, ids: new Set(ids), lines };
   // The scan for the live query has landed — stop the spinner. Stale replies
   // (guarded out above) leave the spinner running for the newer query.
   fullTextLoadingSignal.value = false;
@@ -280,7 +299,7 @@ export function setFullTextHits(query: string, ids: string[]): void {
 
 /** Drop pending full-text hits — called when the query falls below the scan threshold. */
 export function clearFullTextHits(): void {
-  fullTextSignal.value = { query: "", ids: new Set() };
+  fullTextSignal.value = NO_HITS;
   fullTextLoadingSignal.value = false;
 }
 
@@ -313,6 +332,22 @@ export function selectAll(ids: string[]): void {
   selectionSignal.value = new Set(ids);
 }
 
+/**
+ * Switch tabs. Leaves the archive, and drops the bulk selection with it: rows
+ * selected on the tab you left would still be there for Delete to act on.
+ */
+export function selectTab(tab: SessionTab): void {
+  tabSignal.value = tab;
+  showArchivedSignal.value = false;
+  clearSelection();
+}
+
+/** Swap the All tab between live and archived sessions. */
+export function toggleArchive(): void {
+  showArchivedSignal.value = !showArchivedSignal.value;
+  clearSelection();
+}
+
 /** Drop the bulk selection and exit bulk mode. */
 export function clearSelection(): void {
   selectionSignal.value = new Set();
@@ -321,54 +356,36 @@ export function clearSelection(): void {
 
 // ── Pure selectors ──
 
+/** How many sessions Recent shows below the running ones. */
+const RECENT_LIMIT = 20;
+
+/** True when the session matches the live query, by its fields or its transcript. */
+function matchesQuery(s: Session): boolean {
+  const query = searchQuerySignal.value;
+  if (!query) return true;
+  const ft = fullTextSignal.value;
+  return s.searchHaystack.includes(query) || (ft.query === query && ft.ids.has(s.id));
+}
+
 /**
- * Visible sessions after applying the project / date / branch / search
- * filters and sorting pinned-first, then most-recent. Mirrors the v1
- * `getFiltered` semantics exactly so the migrated list behaves identically.
+ * The sessions the list shows, newest first: the current tab's, or, while
+ * searching, every match in the filtered project / branch / worktree.
  */
 export function getFiltered(): Session[] {
-  const all = sessionsSignal.value;
-  const pinned = pinnedSignal.value;
-  const project = filterProjectSignal.value;
-  const currentProject = currentProjectSignal.value;
-  const date = filterDateSignal.value;
-  const branch = filterBranchSignal.value;
-  const query = searchQuerySignal.value;
-  const ft = fullTextSignal.value;
-  const worktrees = worktreesSignal.value;
-  const worktreeFilter = filterWorktreeSignal.value;
-  const repoRoot = currentRepoRootSignal.value;
-
-  // Project / date / branch / worktree all live in `matchesScope`, which the
-  // filter dropdowns read too. Keeping one definition is what stops the
-  // counts in those dropdowns from describing a different list than this one.
+  // `matchesScope` is what the filter dropdowns read too. Keeping one
+  // definition is what stops the counts in those dropdowns from describing a
+  // different list than this one.
   const scope = currentScope();
-  let list = all.filter((s) => matchesScope(s, scope));
+  const list = sessionsSignal.value
+    .filter((s) => matchesScope(s, scope) && matchesQuery(s))
+    .sort((a, b) => b.endTime - a.endTime);
 
-  if (query) {
-    const hits = ft.query === query ? ft.ids : null;
-    list = list.filter(
-      (s) => s.searchHaystack.includes(query) || (hits !== null && hits.has(s.id)),
-    );
+  // Not while searching: silently dropping the 21st match reads as "search
+  // can't find it".
+  if (tabSignal.value === "recent" && !searchQuerySignal.value) {
+    let room = RECENT_LIMIT;
+    return list.filter((s) => s.isLive || room-- > 0);
   }
-
-  list = list.slice().sort((a, b) => {
-    const ap = pinned.has(a.id) ? 1 : 0;
-    const bp = pinned.has(b.id) ? 1 : 0;
-    if (ap !== bp) return bp - ap;
-    return b.endTime - a.endTime;
-  });
-
-  // The "recent" view caps to the 20 newest rows the user did not keep
-  // (pinned or filed rows always stay) — but only when NOT searching. A search
-  // that silently dropped the 21st+ match reads as "search can't find it"; an
-  // active query must surface every match.
-  if (date === "recent" && !query) {
-    const kept = list.filter((s) => isKept(s.id, scope));
-    const rest = list.filter((s) => !isKept(s.id, scope)).slice(0, 20);
-    return [...kept, ...rest];
-  }
-
   return list;
 }
 
@@ -385,12 +402,12 @@ export function currentScope(): FilterScope {
     project: filterProjectSignal.value,
     currentProject: currentProjectSignal.value,
     workspaceResolved: workspaceResolvedSignal.value,
-    date: filterDateSignal.value,
+    // A search looks everywhere, whatever tab it was started from.
+    savedOnly: tabSignal.value === "saved" && !searchQuerySignal.value,
     branch: filterBranchSignal.value,
     worktree: filterWorktreeSignal.value,
     worktrees: worktreesSignal.value,
     repoRoot: currentRepoRootSignal.value,
-    now: Date.now(),
   };
 }
 
@@ -491,28 +508,48 @@ export function getBranchOptions(): BranchOption[] {
  */
 export const filteredSignal = computed(getFiltered);
 
-/** Memoized header+session rows for the virtual list, derived from the
- *  filtered list + pins. Same memoization benefit as {@link filteredSignal}.
+/**
+ * Matches for the live query that only the project filter is hiding. Search
+ * stays in the chosen project, so without this a session from another one looks
+ * like it does not exist.
+ */
+export const otherProjectMatchesSignal = computed<number>(() => {
+  if (!searchQuerySignal.value || filterProjectSignal.value === "all") return 0;
+  const scope = { ...currentScope(), project: "all" };
+  const everywhere = sessionsSignal.value.filter((s) => matchesScope(s, scope) && matchesQuery(s));
+  return everywhere.length - filteredSignal.value.length;
+});
+
+/** Archived sessions the current filters would show. */
+export const archivedCountSignal = computed<number>(() => {
+  const scope = { ...currentScope(), showArchived: true, savedOnly: false };
+  return sessionsSignal.value.filter((s) => matchesScope(s, scope)).length;
+});
+
+/**
+ * Memoized header+session rows for the virtual list, sectioned for the tab.
  *
- *  A search produces a FLAT list: the Active / Today / Pinned / date sections
- *  answer "what have I been working on", which is a question the user stopped
- *  asking the moment they typed a query. Under search they only fragment the
- *  result set — a three-hit search could arrive as three one-row sections, and
- *  a collapsed section would silently hide a match. Results stay in the
- *  filtered order (pinned first, then most recent). */
+ * A search produces a FLAT list: sections answer "what have I been working
+ * on", which is a question the user stopped asking the moment they typed a
+ * query. Under search they only fragment the result set, and a collapsed
+ * section would silently hide a match.
+ */
 export const rowsSignal = computed<Row[]>(() => {
   const list = filteredSignal.value;
-  if (searchQuerySignal.value) return list.map((session): Row => ({ kind: "session", session }));
-  // `now` comes from the clock here rather than being threaded through: the
-  // list re-derives on every session/filter change anyway, so the day buckets
-  // refresh on the next interaction after midnight.
-  return buildRows(
-    list,
-    pinnedSignal.value,
-    collapsedGroupsSignal.value,
-    Date.now(),
-    foldersSignal.value,
-  );
+  if (searchQuerySignal.value) {
+    return list.map((session): Row => ({ kind: "session", key: session.id, session }));
+  }
+  const collapsed = collapsedGroupsSignal.value;
+  if (tabSignal.value === "saved") {
+    return buildSavedRows(
+      list,
+      pinnedSignal.value,
+      foldersSignal.value,
+      folderNamesSignal.value,
+      collapsed,
+    );
+  }
+  return buildTimeRows(list, tabSignal.value === "recent", collapsed);
 });
 
 /** Reactive count of the filtered list — handy for headers. */
@@ -537,7 +574,7 @@ export const allGroupsCollapsed = computed<boolean>(() => {
 
 // ── Filter persistence ──
 //
-// The project / date / branch filter choices survive a webview reload via the
+// The tab and the project / branch filter choices survive a webview reload via the
 // shared setState/getState-backed persistence bridge (initialised in main.tsx).
 // Keys are namespaced under "sessions." so other features can share the same
 // vscode.setState bag without colliding. Restoring the branch name itself (not
@@ -546,7 +583,7 @@ export const allGroupsCollapsed = computed<boolean>(() => {
 // behaviour they expect (verbatim v1 rationale).
 
 const PERSIST_KEY_FILTER_PROJECT = "sessions.filterProject";
-const PERSIST_KEY_FILTER_DATE = "sessions.filterDate";
+const PERSIST_KEY_TAB = "sessions.tab";
 const PERSIST_KEY_FILTER_BRANCH = "sessions.filterBranch";
 const PERSIST_KEY_COLLAPSED = "sessions.collapsedGroups";
 
@@ -560,8 +597,8 @@ export function loadPersistedFilters(): void {
   const project = getPersisted<string>(PERSIST_KEY_FILTER_PROJECT);
   if (project !== undefined) filterProjectSignal.value = project;
 
-  const date = getPersisted<DateFilter>(PERSIST_KEY_FILTER_DATE);
-  if (date !== undefined) filterDateSignal.value = date;
+  const tab = getPersisted<string>(PERSIST_KEY_TAB);
+  if (tab === "recent" || tab === "saved" || tab === "all") tabSignal.value = tab;
 
   const branch = getPersisted<string>(PERSIST_KEY_FILTER_BRANCH);
   if (typeof branch === "string") filterBranchSignal.value = branch;
@@ -571,38 +608,33 @@ export function loadPersistedFilters(): void {
 }
 
 /**
- * Apply the host's configured `sessions.defaultFilter` / `defaultProject` as the
- * INITIAL filter values — but only for a dimension the user has not already
- * persisted an explicit choice for (a persisted selection always wins). Mirrors
- * v1 main.ts's `if (!hasPersistedFilterDate()) setFilterDate(defaultFilter)`.
- * Safe regardless of arrival order vs loadPersistedFilters: the guard checks
- * persisted state, not the live signal.
+ * The user's default project filter, from `claudeManager.sessions.defaultProject`.
+ * The active-filter chips compare against this, not against "all": a chip means
+ * "you have narrowed past your own default", so nothing shows at rest.
  */
-/**
- * The date and project filters the host says are this user's defaults, from
- * `claudeManager.sessions.defaultFilter` / `defaultProject`.
- *
- * The active-filter chips compare against THESE, not against a hardcoded
- * "widest" value. A chip means "you have narrowed past your own default", so a
- * user who set Recent + This Project as their defaults sees no chips at rest —
- * which is the whole reason the chip row can replace three permanent rows of
- * pickers. Comparing against "all" instead would put two chips on screen for
- * everyone, permanently, which is just the old filter row with fewer controls.
- */
-export const defaultDateSignal = signal<DateFilter>("recent");
 export const defaultProjectSignal = signal<string>("current");
 
+/**
+ * Apply the host's configured `sessions.defaultFilter` / `defaultProject` as
+ * the INITIAL tab and project — but only where the user has not already
+ * persisted a choice (a persisted one always wins). Safe regardless of arrival
+ * order vs loadPersistedFilters: the guard checks persisted state, not the live
+ * signal.
+ *
+ * `defaultFilter` predates the tabs and still takes its old values: "recent" is
+ * the Recent tab, and "week" / "month" / "all" open All, whose sections run by
+ * date.
+ */
 export function applyDefaultFilters(defaultFilter?: string, defaultProject?: string): void {
-  if (defaultFilter) defaultDateSignal.value = defaultFilter as DateFilter;
   if (defaultProject) defaultProjectSignal.value = defaultProject;
   // Snapshot BOTH "unset" checks before mutating either signal. The active
   // persistence effect fires synchronously on the first mutation and writes
-  // all three keys, so checking `project` after setting `date` would see a
+  // every key, so checking the project after setting the tab would see a
   // freshly-persisted "current" and wrongly skip the configured defaultProject.
-  const dateUnset = getPersisted<DateFilter>(PERSIST_KEY_FILTER_DATE) === undefined;
+  const tabUnset = getPersisted<string>(PERSIST_KEY_TAB) === undefined;
   const projectUnset = getPersisted<string>(PERSIST_KEY_FILTER_PROJECT) === undefined;
-  if (defaultFilter && dateUnset) {
-    filterDateSignal.value = defaultFilter as DateFilter;
+  if (defaultFilter && tabUnset) {
+    tabSignal.value = defaultFilter === "recent" ? "recent" : "all";
   }
   if (defaultProject && projectUnset) {
     filterProjectSignal.value = defaultProject;
@@ -650,7 +682,7 @@ let _persistDisposer: (() => void) | null = null;
 
 /**
  * Begin persisting filter-signal changes. Wires a single `effect` that writes
- * the three filter signals back to persisted state whenever any of them
+ * the list signals back to persisted state whenever any of them
  * changes. Idempotent — calling twice disposes the previous subscription so a
  * remount (e.g. tab switch) never stacks duplicate writers.
  */
@@ -658,10 +690,10 @@ export function initFilterPersistence(): void {
   _persistDisposer?.();
   let primed = false;
   _persistDisposer = effect(() => {
-    // Read all three up front so the effect subscribes to each signal — a
+    // Read every one up front so the effect subscribes to each signal — a
     // signals effect only tracks what it reads on the run that returns.
     const project = filterProjectSignal.value;
-    const date = filterDateSignal.value;
+    const tab = tabSignal.value;
     const branch = filterBranchSignal.value;
     const collapsed = collapsedGroupsSignal.value;
     // Skip the eager first run. `effect` invokes its body immediately on
@@ -675,7 +707,7 @@ export function initFilterPersistence(): void {
       return;
     }
     setPersisted(PERSIST_KEY_FILTER_PROJECT, project);
-    setPersisted(PERSIST_KEY_FILTER_DATE, date);
+    setPersisted(PERSIST_KEY_TAB, tab);
     setPersisted(PERSIST_KEY_FILTER_BRANCH, branch);
     // Every label, including the relative ones ("Active", "Today",
     // "Yesterday"). Collapsing a section states a preference about the section,
@@ -705,11 +737,12 @@ export function _resetSessionsSignals(): void {
   viewSignal.value = "list";
   selectedIdSignal.value = null;
   searchQuerySignal.value = "";
-  fullTextSignal.value = { query: "", ids: new Set() };
+  searchTextSignal.value = "";
+  fullTextSignal.value = NO_HITS;
   fullTextLoadingSignal.value = false;
   searchIndexReadySignal.value = false;
   filterProjectSignal.value = "current";
-  filterDateSignal.value = "recent";
+  tabSignal.value = "recent";
   filterBranchSignal.value = "all";
   filterWorktreeSignal.value = "all";
   worktreesSignal.value = {};

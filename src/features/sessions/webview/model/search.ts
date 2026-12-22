@@ -5,16 +5,19 @@
  * scan transcripts, whose hits arrive as `fullTextResults` and are kept only
  * while they still answer the live query (see `setFullTextHits`).
  */
+import { normalizeSearchText } from "../../../../core/searchText";
 import { sendSearchFullText } from "../api";
 import {
   FULLTEXT_MIN_CHARS,
   clearFullTextHits,
   markFullTextLoading,
   searchQuerySignal,
+  searchTextSignal,
 } from "./signals";
 
 export function applySearchQuery(raw: string): void {
-  const q = raw.trim().toLowerCase();
+  const q = normalizeSearchText(raw);
+  searchTextSignal.value = raw;
   searchQuerySignal.value = q;
   if (q.length >= FULLTEXT_MIN_CHARS) {
     markFullTextLoading();

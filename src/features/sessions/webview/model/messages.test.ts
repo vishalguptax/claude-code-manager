@@ -109,9 +109,9 @@ describe("sessions message handling", () => {
 
   it("stores full-text results matching the live query", () => {
     searchQuerySignal.value = "deploy";
-    handleMessage({ type: "fullTextResults", query: "deploy", ids: ["x"] } as Message);
+    handleMessage({ type: "fullTextResults", query: "deploy", ids: ["x"], lines: { x: "a deploy" } } as Message);
     // setFullTextHits is exercised; a stale query is dropped.
-    handleMessage({ type: "fullTextResults", query: "stale", ids: ["y"] } as Message);
+    handleMessage({ type: "fullTextResults", query: "stale", ids: ["y"], lines: {} } as Message);
     setFullTextHits("deploy", ["x"]);
     expect(true).toBe(true);
   });

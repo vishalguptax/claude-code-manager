@@ -34,6 +34,7 @@ import {
   invalidatePendingCacheEntry,
   type LiveSessionInfo,
 } from "./liveSessions";
+import { normalizeSearchText } from "../../core/searchText";
 import { isHumanPrompt } from "./turnOrigin";
 import { ownerFromEntry } from "./sessionOwner";
 import type { CliNameSource, HistoryEntry, Session, SessionEntry, SessionOwner } from "./types";
@@ -174,15 +175,16 @@ export function parseSessions(userRenames: Record<string, string> = {}): Session
         sessionNames.get(sessionId) ||
         "";
 
-    // Pre-compute lowercased lookup keys so the webview filter does not
+    // Pre-compute normalized lookup keys so the webview filter does not
     // allocate strings on every keystroke. searchHaystack joins fields with
     // "\n" so that user input cannot accidentally match across boundaries.
     const projectKey = normPath(data.projectPath);
     // Include every user prompt so a keyword the user typed matches instantly
     // client-side, without waiting on the async host transcript scan. Prompts
     // are already held in memory on the Session, so this adds no new reads.
-    const searchHaystack =
-      `${name}\n${data.project}\n${branch}\n${summary}\n${prompts.join("\n")}`.toLowerCase();
+    const searchHaystack = [name, data.project, branch, summary, ...prompts]
+      .map(normalizeSearchText)
+      .join("\n");
 
     // Canonicalize projectPath casing: same project typed with
     // different casings collapses into one entry. First sighting wins.
@@ -561,8 +563,9 @@ function discoverOrphanSessions(
           sessionNames.get(sessionId) ||
           "";
 
-      const searchHaystack =
-        `${name}\n${project}\n${data.branch}\n${summary}`.toLowerCase();
+      const searchHaystack = [name, project, data.branch, summary]
+        .map(normalizeSearchText)
+        .join("\n");
 
       out.push({
         id: sessionId,

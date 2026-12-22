@@ -9,9 +9,6 @@ export interface VSCodeAPI {
   setState?: (state: unknown) => void;
 }
 
-/** Date filter options for the session list. */
-export type DateFilter = "recent" | "week" | "month" | "all";
-
 /** View mode for the webview. */
 export type View = "list" | "detail";
 

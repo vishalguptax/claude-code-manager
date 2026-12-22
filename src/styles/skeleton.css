@@ -49,18 +49,8 @@
   flex-shrink: 0;
 }
 
-/* Project/branch dropdown placeholder row — matches the real `.filter-row`
-   inset + flex so the two dropdown blocks line up with the live dropdowns. */
-.skeleton-filter-row {
-  display: flex;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-2xl);
-  flex-shrink: 0;
-}
-.skeleton-filter-row > .skeleton-el { flex: 1; min-width: 0; }
-
-/* Date-range chip placeholder row — same inset as the real `.date-chips`. */
-.skeleton-chips-row {
+/* Tab-bar placeholder row — same inset as the real `.session-tabs`. */
+.skeleton-tabs-row {
   padding: var(--space-sm) var(--space-2xl);
   flex-shrink: 0;
 }

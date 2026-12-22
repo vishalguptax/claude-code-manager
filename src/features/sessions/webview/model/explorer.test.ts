@@ -128,7 +128,7 @@ describe("what the explorer shows", () => {
   it("uses the shared search, including the host's transcript hits", () => {
     searchQuerySignal.value = "kubernetes";
     expect(explorerItemsSignal.value).toEqual([]);
-    fullTextSignal.value = { query: "kubernetes", ids: new Set(["c"]) };
+    fullTextSignal.value = { query: "kubernetes", ids: new Set(["c"]), lines: {} };
     expect(explorerItemsSignal.value.map((i) => i.key)).toEqual(["session:c"]);
   });
 

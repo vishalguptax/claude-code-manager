@@ -128,7 +128,7 @@ describe("search index content extraction", () => {
     );
     indexSession("regular-session", file);
 
-    expect(await searchContent("findable")).toEqual(["regular-session"]);
+    expect((await searchContent("findable")).map((h) => h.id)).toEqual(["regular-session"]);
   });
 
   it("indexes no content from a symlinked transcript, so it never matches", async () => {

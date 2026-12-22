@@ -83,7 +83,7 @@ So you can **switch between Claude accounts in VS Code** without a full logout a
 <table>
 <tr>
 <td width="160" align="center"><strong>Sessions</strong></td>
-<td>Active sessions pinned to the top with live status dots. Archive a session to get it out of the way without deleting it. <strong>View</strong> action focuses the terminal hosting a running session (any shell, including external CLIs). Resume, continue, restore-workspace, pin, rename, fork, import, export, bulk-select. Full-text transcript search. Filter by project + git branch, current scope marked + pinned. ai-title display, ephemeral "temp" sessions that wipe on close.</td>
+<td>Running sessions first, with live status dots. Archive a session to get it out of the way without deleting it. <strong>View</strong> action focuses the terminal hosting a running session (any shell, including external CLIs). Resume, continue, restore-workspace, pin, rename, fork, import, export, bulk-select. <strong>Recent</strong>, <strong>Saved</strong> (pins and folders) and <strong>All</strong> tabs. Full-text transcript search. Filter by project + git branch, current scope marked + pinned. ai-title display, ephemeral "temp" sessions that wipe on close.</td>
 </tr>
 <tr>
 <td align="center"><strong>Checkpoints</strong></td>
@@ -201,7 +201,7 @@ Open Settings (<kbd>Ctrl</kbd>+<kbd>,</kbd>) and search **Claude Code Manager**.
 | `terminal.location` | `editor` | Open resumed sessions in the editor area or the bottom panel |
 | `terminal.editorPosition` | `beside` | Which editor group terminals land in |
 | `terminal.keepSessionNames` | `false` | Keep session names on the terminal tabs this extension opens, instead of letting a running `claude` retitle them ([details](#why-does-my-terminal-tab-say-21276-instead-of-the-session-name)) |
-| `sessions.defaultFilter` | `recent` | Default date filter (recent / week / month / all) |
+| `sessions.defaultFilter` | `recent` | Session tab to open first: `recent` opens Recent, any other value opens All. After that the sidebar remembers your last tab |
 | `sessions.defaultProject` | `current` | Default project scope (current workspace or all projects) |
 | `sessions.restoreCount` | `4` | How many recent sessions **Restore** reopens |
 | `sessions.resumeIn` | `auto` | Where Resume / New / Continue opens Claude: `auto` (match the session's origin), `terminal`, `extension` (Claude Code chat tab), or `ask` (prompt each time) |

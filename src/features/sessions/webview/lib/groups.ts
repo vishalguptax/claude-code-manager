@@ -35,7 +35,8 @@ export type Row =
       collapsed: boolean;
       folder?: string;
     }
-  | { kind: "session"; session: Session };
+  /** `key` is unique in the list: a session both pinned and filed has two rows. */
+  | { kind: "session"; key: string; session: Session };
 
 const ACTIVE_LABEL = "Active";
 const TODAY_LABEL = "Today";
@@ -113,63 +114,16 @@ export function sessionDayLabel(ts: number, now: number = Date.now()): string {
   return new Date(ts).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 }
 
-/**
- * Flatten the filtered session list into header + session rows.
- *
- * Section order:
- *
- *   Active      live sessions, any pin state
- *   Today       everything from today that is not in a folder
- *   <folders>   one section per folder, alphabetical
- *   Pinned      pinned sessions older than today, not in a folder
- *   Yesterday   …then the day/week/month ladder (see sessionDayLabel)
- *
- * Pinned sits BELOW Today on purpose. It used to sit above, so the moment a
- * session stopped being live it fell out of Active and landed underneath the
- * whole pinned stash — in a narrow sidebar, today's work scrolled off-screen
- * while you were away from the keyboard. Today's work now always wins the slot
- * under Active, and a session pinned *today* stays in Today (it is still
- * today's work; the row keeps its pin badge either way).
- *
- * A collapsed section contributes its header only — the header still reports
- * the true count, so collapsing hides rows without hiding information.
- *
- * A session never appears twice: Active wins over a folder, a folder over
- * Today, Today over Pinned, Pinned over the date ladder.
- *
- * A folder wins over Today, unlike Pinned, because filing is the user saying
- * "keep these together": a folder that dropped whatever you touched today
- * would under-report exactly the work in progress. Pinning only says "keep
- * this reachable", which Today already does. A live session still shows in
- * Active — that is the row you are about to click.
- */
-export function buildRows(
-  sessions: Session[],
-  pinned: Set<string>,
-  collapsed: Set<string> = new Set(),
-  now: number = Date.now(),
-  folders: Map<string, string> = new Map(),
-): Row[] {
-  const active: Session[] = [];
-  const today: Session[] = [];
-  const filed = new Map<string, Session[]>();
-  const pinnedRows: Session[] = [];
-  const rest: Session[] = [];
-  for (const s of sessions) {
-    const folder = folders.get(s.id);
-    if (s.isLive) active.push(s);
-    else if (folder !== undefined) {
-      const group = filed.get(folder);
-      if (group) group.push(s);
-      else filed.set(folder, [s]);
-    } else if (sessionDayLabel(s.endTime, now) === TODAY_LABEL) today.push(s);
-    else if (pinned.has(s.id)) pinnedRows.push(s);
-    else rest.push(s);
-  }
+type AddSection = (label: string, group: readonly Session[], folder?: string) => void;
 
+/**
+ * Collects sections into rows. A collapsed section contributes its header
+ * only — the header still reports the true count, so collapsing hides rows
+ * without hiding information.
+ */
+function rowBuilder(collapsed: ReadonlySet<string>): { rows: Row[]; section: AddSection } {
   const rows: Row[] = [];
-  const section = (label: string, group: Session[], folder?: string): void => {
-    if (group.length === 0) return;
+  const section: AddSection = (label, group, folder) => {
     const key = folder === undefined ? label : folderKey(folder);
     const isCollapsed = collapsed.has(key);
     rows.push({
@@ -181,32 +135,76 @@ export function buildRows(
       ...(folder === undefined ? {} : { folder }),
     });
     if (isCollapsed) return;
-    for (const s of group) rows.push({ kind: "session", session: s });
+    for (const session of group) {
+      rows.push({ kind: "session", key: `${key}/${session.id}`, session });
+    }
   };
+  return { rows, section };
+}
 
-  section(ACTIVE_LABEL, active);
-  section(TODAY_LABEL, today);
-  const folderOrder = [...filed.keys()].sort((a, b) =>
-    a.localeCompare(b, undefined, { sensitivity: "base" }),
-  );
-  for (const folder of folderOrder) section(folder, filed.get(folder)!, folder);
-  section(PINNED_LABEL, pinnedRows);
+/**
+ * Rows for the Recent and All tabs: sections on the day/week/month ladder (see
+ * {@link sessionDayLabel}). Pins and folders do not move a session here — they
+ * have their own tab, so time is the only thing that decides where a row sits.
+ *
+ * `activeFirst` lifts running sessions into an Active section on top. Recent
+ * wants that, being where you pick work back up; All is the plain history.
+ *
+ * `sessions` must be newest-first: labels then change monotonically, so one
+ * pass emitting a section per run of equal labels keeps them in order.
+ */
+export function buildTimeRows(
+  sessions: readonly Session[],
+  activeFirst: boolean,
+  collapsed: ReadonlySet<string> = new Set(),
+  now: number = Date.now(),
+): Row[] {
+  const { rows, section } = rowBuilder(collapsed);
+  const active = activeFirst ? sessions.filter((s) => s.isLive) : [];
+  if (active.length > 0) section(ACTIVE_LABEL, active);
 
-  // `rest` arrives newest-first, so labels change monotonically down the
-  // ladder — one pass emitting a section per label run keeps them in recency
-  // order without an explicit label ordering table.
-  let runLabel: string | null = null;
+  let runLabel = "";
   let run: Session[] = [];
-  for (const s of rest) {
+  for (const s of sessions) {
+    if (activeFirst && s.isLive) continue;
     const label = sessionDayLabel(s.endTime, now);
     if (label !== runLabel) {
-      if (runLabel !== null) section(runLabel, run);
+      if (run.length > 0) section(runLabel, run);
       runLabel = label;
       run = [];
     }
     run.push(s);
   }
-  if (runLabel !== null) section(runLabel, run);
+  if (run.length > 0) section(runLabel, run);
+  return rows;
+}
 
+/**
+ * Rows for the Saved tab: Pinned, then every folder in `folderNames` order.
+ *
+ * A session both pinned and filed shows in both places. Each section answers
+ * "what did I put here", and one that left a session out because it is also
+ * somewhere else would look like it had lost it.
+ *
+ * An empty folder is listed, so one you just made is visible. A folder whose
+ * sessions are all filtered out (another project's, usually) is not: folders
+ * are shared by every project and would otherwise pile up here as empty rows.
+ */
+export function buildSavedRows(
+  sessions: readonly Session[],
+  pinned: ReadonlySet<string>,
+  folders: ReadonlyMap<string, string>,
+  folderNames: readonly string[],
+  collapsed: ReadonlySet<string> = new Set(),
+): Row[] {
+  const { rows, section } = rowBuilder(collapsed);
+  const pinnedRows = sessions.filter((s) => pinned.has(s.id));
+  if (pinnedRows.length > 0) section(PINNED_LABEL, pinnedRows);
+
+  const inUse = new Set(folders.values());
+  for (const name of folderNames) {
+    const group = sessions.filter((s) => folders.get(s.id) === name);
+    if (group.length > 0 || !inUse.has(name)) section(name, group, name);
+  }
   return rows;
 }

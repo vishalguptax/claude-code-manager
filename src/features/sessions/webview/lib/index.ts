@@ -3,17 +3,17 @@
  * helpers. No JSX, no signal reads.
  */
 export {
-  buildRows,
+  buildSavedRows,
+  buildTimeRows,
   folderKey,
   flattenGroups,
   sessionDayLabel,
   type Row,
 } from "./groups";
 export {
-  isKept,
+  isSaved,
   matchesScope,
   matchesProject,
-  matchesDate,
   matchesBranch,
   matchesWorktree,
   type FilterDimension,

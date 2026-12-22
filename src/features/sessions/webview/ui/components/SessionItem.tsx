@@ -12,6 +12,7 @@ import { fmtRelativeTime } from "../../../../../webview/utils";
 import { cx } from "../../../../../webview/shared/lib";
 import { now } from "../../../../../webview/shared/model";
 import { pathTail } from "../../lib";
+import { Highlighted } from "./MessageItem";
 import type { Session, WorktreeRef } from "../../../types";
 
 /**
@@ -63,6 +64,12 @@ export interface SessionItemProps {
    * unremarkable default).
    */
   worktree?: WorktreeRef;
+  /** Show which project the session ran in — only when the list spans several. */
+  showProject: boolean;
+  /** Folder it is filed in. Passed for search results, which leave their folder. */
+  folder?: string;
+  /** The transcript text that matched the search, and the query to mark in it. */
+  match?: { line: string; query: string };
   /** Name of the account that owns this session, when it isn't the signed-in one. */
   otherAccount?: string;
   onSelect: (id: string) => void;
@@ -83,6 +90,9 @@ export function SessionItem({
   isTemp,
   isDiffProject,
   worktree,
+  showProject,
+  folder,
+  match,
   otherAccount,
   onSelect,
   onResume,
@@ -204,7 +214,13 @@ export function SessionItem({
         </div>
       )}
 
-      {showSubPrompt ? (
+      {/* In search results the matching line takes the prompt's place: it is
+          the answer to "why is this here?". Skipped when it is just the title. */}
+      {match && match.line !== displayName ? (
+        <div class="item-match" title={match.line}>
+          <Highlighted text={match.line} query={match.query} />
+        </div>
+      ) : showSubPrompt ? (
         <div class="item-prompt" title={firstPrompt}>
           {firstPrompt}
         </div>
@@ -239,7 +255,13 @@ export function SessionItem({
         ) : branch ? (
           <Tag icon="git-branch" text={branch} title={branch} />
         ) : null}
-        <Tag variant="folder" icon="folder" text={session.project} title={session.project} />
+        {folder ? (
+          <Tag variant="folder" icon="folder" text={folder} title={`Folder: ${folder}`} />
+        ) : null}
+        {/* No icon: the folder glyph means the user's own folders. */}
+        {showProject ? (
+          <Tag variant="folder" text={session.project} title={`Project: ${session.project}`} />
+        ) : null}
         {isPinned ? (
           <span class="pin-icon" title="Pinned">
             <Icon name="pin" size={11} />

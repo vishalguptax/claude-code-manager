@@ -1,28 +1,17 @@
 /**
- * Filter controls for the session list.
+ * Search and filter controls for the session list.
  *
- * Four filters (project, branch, worktree, date) used three permanent rows —
- * two dropdowns, an optional third, and a segmented date control — stacked
- * above the list on every visit whether or not any of them were set. Together
- * with the launch toolbar that put the first session row a quarter of the way
- * down the panel.
+ * Filters are progressive: search is always there, because it is used
+ * constantly; the project / branch / worktree pickers live behind the toggle;
+ * and a filter narrowed PAST the user's own default shows as a removable chip.
+ * So the row costs nothing at rest and always says what is narrowing the list
+ * when something is.
  *
- * They are now progressive: search is always there, because it is used
- * constantly; the pickers live behind the toggle; and a filter narrowed PAST
- * the user's own default shows as a removable chip. So the row costs nothing
- * at rest and always says what is narrowing the list when something is.
+ * "Past the user's own default" is the load-bearing part. Comparing against a
+ * hardcoded widest value put "This Project" on screen for everyone
+ * permanently, because the configured default is itself a filter.
  *
- * "Past the user's own default" is the load-bearing part. An earlier version
- * compared against a hardcoded widest value, which put "Recent" and "This
- * Project" on screen for everyone permanently — the configured defaults are
- * filters, so every user saw two chips at rest and the row was just the old
- * filter bar with fewer controls. Comparing against the configured defaults is
- * what lets the chip row replace three permanent rows instead of joining them.
- *
- * The chips also answer a question the old row could not: with four dropdowns
- * resting at their defaults, "why am I not seeing that session?" meant reading
- * all four. Now anything narrowing past your baseline is a chip, and removing
- * it is one click.
+ * There is no date filter: the tabs and the date sections cover it.
  */
 import { useState } from "preact/hooks";
 import {
@@ -31,19 +20,13 @@ import {
   type DropdownOption,
   Icon,
   SearchInput,
-  Segmented,
-  type SegmentedOption,
 } from "../../../../../webview/shared/ui";
 import { cx } from "../../../../../webview/shared/lib";
-import type { DateFilter } from "../../../../../webview/types";
 import { sendRefresh } from "../../api";
 import {
   applySearchQuery,
-  defaultDateSignal,
   defaultProjectSignal,
   filterBranchSignal,
-  filterDateSignal,
-  showArchivedSignal,
   filterProjectSignal,
   filterWorktreeSignal,
   getBranchOptions,
@@ -51,30 +34,18 @@ import {
   getWorktreeOptions,
   hasWorktreeSessions,
   searchPendingSignal,
-  searchQuerySignal,
+  searchTextSignal,
 } from "../../model";
 import type { WorktreeFilter } from "../../model";
 
 /** Debounce window for search input, per sessions special-consideration F. */
 const SEARCH_DEBOUNCE_MS = 250;
 
-const DATE_OPTIONS: SegmentedOption<DateFilter>[] = [
-  { value: "recent", label: "Recent" },
-  { value: "week", label: "Week" },
-  { value: "month", label: "Month" },
-  { value: "all", label: "All" },
-];
-
 /**
  * "Show everything" for branch and worktree. Neither has a user-configurable
  * default, so "all" is both their resting value and what a chip's × restores.
- *
- * Date and project are different: the user configures their own defaults
- * (`sessions.defaultFilter` / `defaultProject`), so those are read from the
- * signals the host push sets. Clearing one of those chips returns to the
- * user's default rather than to "all" — the point of a chip is "you have
- * narrowed past your own baseline", and taking someone back past their own
- * setting is not clearing a filter, it is overriding a preference.
+ * Clearing the project chip returns to the user's configured default instead:
+ * going past their own setting would override a preference, not clear a filter.
  */
 const WIDEST = {
   branch: "all",
@@ -86,7 +57,7 @@ function SearchBox() {
   // runs once per pause (or immediately on clear) with the resolved query.
   return (
     <SearchInput
-      value={searchQuerySignal.value}
+      value={searchTextSignal.value}
       onInput={applySearchQuery}
       debounceMs={SEARCH_DEBOUNCE_MS}
       placeholder="Search"
@@ -202,24 +173,12 @@ function projectLabel(value: string): string {
 }
 
 function ActiveChips() {
-  const date = filterDateSignal.value;
   const project = filterProjectSignal.value;
   const branch = filterBranchSignal.value;
   const worktree = filterWorktreeSignal.value;
-  const defaultDate = defaultDateSignal.value;
   const defaultProject = defaultProjectSignal.value;
 
   const chips = [
-    date !== defaultDate && (
-      <FilterChip
-        key="date"
-        label={DATE_OPTIONS.find((o) => o.value === date)?.label ?? date}
-        title="Date range"
-        onClear={() => {
-          filterDateSignal.value = defaultDate;
-        }}
-      />
-    ),
     project !== defaultProject && (
       <FilterChip
         key="project"
@@ -265,7 +224,6 @@ function ActiveChips() {
           type="button"
           class="filter-chip-clear-all"
           onClick={() => {
-            filterDateSignal.value = defaultDate;
             filterProjectSignal.value = defaultProject;
             filterBranchSignal.value = WIDEST.branch;
             filterWorktreeSignal.value = WIDEST.worktree;
@@ -314,36 +272,6 @@ export function Filters() {
             <ProjectSelect />
             <BranchSelect />
             <WorktreeSelect />
-          </div>
-          <div class="date-chips">
-            <Segmented
-              ariaLabel="Date range"
-              value={filterDateSignal.value}
-              options={DATE_OPTIONS}
-              onChange={(next) => {
-                filterDateSignal.value = next;
-              }}
-            />
-          </div>
-          {/* The archive is otherwise unreachable: archived rows leave the
-              list entirely, so without a way back in they read as deleted.
-              A toggle, not a filter chip, because it SWAPS the list rather
-              than narrowing it. */}
-          <div class="filter-row">
-            <Button
-              variant={showArchivedSignal.value ? "outline" : "ghost"}
-              iconName={showArchivedSignal.value ? "archive-restore" : "archive"}
-              title={
-                showArchivedSignal.value
-                  ? "Back to active sessions"
-                  : "Show archived sessions"
-              }
-              onClick={() => {
-                showArchivedSignal.value = !showArchivedSignal.value;
-              }}
-            >
-              {showArchivedSignal.value ? "Viewing archive" : "Archived"}
-            </Button>
           </div>
         </div>
       ) : null}

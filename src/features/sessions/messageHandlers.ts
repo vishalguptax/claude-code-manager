@@ -416,13 +416,18 @@ async function handleSessionMessage(
       break;
 
     case "searchFullText": {
-      // Transcript content search scans the pre-built lowercased index, yielding
+      // Transcript content search scans the pre-built index, yielding
       // periodically so a large index doesn't block the host. The reply carries
       // the echo-query so the webview can drop stale results if the user has
       // since typed more.
-      const ids = await searchContent(msg.query);
+      const hits = await searchContent(msg.query);
       // The webview may have been torn down while we yielded.
-      ctx.getWebview()?.postMessage({ type: "fullTextResults", query: msg.query, ids });
+      ctx.getWebview()?.postMessage({
+        type: "fullTextResults",
+        query: msg.query,
+        ids: hits.map((h) => h.id),
+        lines: Object.fromEntries(hits.map((h) => [h.id, h.line])),
+      });
       break;
     }
 

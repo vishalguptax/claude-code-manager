@@ -5,15 +5,15 @@
  * and can easily reach 50 MB per session. Loading every transcript into
  * the webview for a client-side match would blow both memory and the
  * postMessage payload limit. Instead we keep a compact searchable
- * string per session in the extension host — lowercased text content
- * only, capped per session and bounded in total (see the constants below).
+ * string per session in the extension host — cleaned text content only
+ * (see core/searchText.ts), with its capitals kept so a match can be shown, capped per session and bounded in total (see the constants below).
  *
  * The cache is populated lazily (after the first parseSessions call)
  * and updated incrementally: when a single session file changes, only
  * that session is re-extracted — not the whole corpus.
  *
- * Search itself is plain substring match (`includes`) on the already-
- * lowercased content, plus a streaming tail scan for the rare session
+ * Search itself is a plain, case-insensitive substring match on that
+ * content, plus a streaming tail scan for the rare session
  * whose text exceeds the per-session cap — so a match is never missed
  * just because the session is long.
  */
@@ -21,6 +21,7 @@ import * as fs from "fs";
 import { LRU } from "../../core/lru";
 import { createLineDecoder } from "../../core/lineDecoder";
 import { openFileNoFollow } from "../../core/safeOpen";
+import { cleanSearchText, normalizeSearchText } from "../../core/searchText";
 import { injectedTurnKind } from "./turnOrigin";
 import type { SessionEntry } from "./types";
 
@@ -66,7 +67,7 @@ const INDEX_MAX_ENTRIES = 2000;
 const INDEX_MAX_CHARS = 256 * 1024 * 1024;
 
 /**
- * sessionId -> { mtimeMs of the source file, lowercased searchable
+ * sessionId -> { mtimeMs of the source file, cleaned searchable
  * content }. Module-scoped singleton.
  *
  * Storing mtime alongside the content lets indexSession() skip the
@@ -145,7 +146,7 @@ interface Extracted {
 }
 
 /**
- * Extract lowercased, search-friendly text from a session's JSONL file,
+ * Extract cleaned, search-friendly text from a session's JSONL file,
  * starting at `startOffset`. We skip tool-use / tool-result blocks (they're
  * usually file paths and JSON noise) and keep plain user + assistant text
  * content only. The file is read in chunks so a 50 MB session never sits in
@@ -214,14 +215,14 @@ function extractContent(filePath: string, startOffset = 0): Extracted {
   }
 
   return {
-    content: parts.join("\n").toLowerCase().slice(0, MAX_CONTENT_CHARS),
+    content: parts.join("\n").slice(0, MAX_CONTENT_CHARS),
     truncated,
     tailOffset: lineOffset,
   };
 }
 
 /**
- * Pull user/assistant text out of one JSONL line. Returns empty string
+ * Pull cleaned user/assistant text out of one JSONL line. Returns empty string
  * for metadata entries (permission-mode, file-history-snapshot, etc.)
  * or when the line fails to parse (expected at chunk boundaries —
  * partial JSON gets dropped, the next chunk picks it up).
@@ -245,12 +246,14 @@ function extractLineText(line: string): string {
   if (role === "user" && injectedTurnKind(entry) !== null) return "";
 
   const content = entry.message?.content;
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return cleanSearchText(content);
   if (Array.isArray(content)) {
-    return content
-      .map((b) => (typeof b.text === "string" ? b.text : ""))
-      .filter(Boolean)
-      .join(" ");
+    return cleanSearchText(
+      content
+        .map((b) => (typeof b.text === "string" ? b.text : ""))
+        .filter(Boolean)
+        .join(" "),
+    );
   }
   return "";
 }
@@ -309,12 +312,52 @@ export function pruneIndex(activeIds: Set<string>): void {
   }
 }
 
-/** Entries scanned between event-loop yields during a full-text search. */
-const SEARCH_SCAN_YIELD_EVERY = 256;
+/**
+ * Characters scanned between event-loop yields during a full-text search.
+ * Counted in characters, not entries, because entries run from nothing to 2 MB
+ * and lowercasing them is the cost. This much takes a few milliseconds.
+ */
+const SEARCH_SCAN_YIELD_CHARS = 8 * 1024 * 1024;
+
+/** A session that matched, and the text around its first match. */
+export interface SearchHit {
+  id: string;
+  line: string;
+}
+
+/** Context kept before a match: short, so the match shows in a narrow row. */
+const LINE_BEFORE = 24;
+const LINE_AFTER = 120;
+/** Longest stretch of the match itself worth sending; a row shows two lines. */
+const LINE_MATCH_MAX = 400;
 
 /**
- * Stream the un-indexed remainder of one session file looking for `q`
- * (already lowercased). Used only for sessions whose text exceeded
+ * The text around the first occurrence of `q` (already normalized), or null
+ * when there is none. Stays inside one message (they are joined with "\n") and
+ * starts on a whole word, with "…" wherever text was left out.
+ */
+function matchingLine(content: string, q: string): string | null {
+  // Offsets carry over from the lowercased copy: the few characters whose
+  // lowercase form is longer (Turkish İ) only shift the excerpt slightly.
+  const at = content.toLowerCase().indexOf(q);
+  if (at === -1) return null;
+  const messageStart = content.lastIndexOf("\n", at) + 1;
+  const nextBreak = content.indexOf("\n", at + q.length);
+  const messageEnd = nextBreak === -1 ? content.length : nextBreak;
+
+  let start = messageStart;
+  if (at - messageStart > LINE_BEFORE) {
+    const space = content.indexOf(" ", at - LINE_BEFORE);
+    start = space === -1 || space >= at ? at : space + 1;
+  }
+  const end = Math.min(messageEnd, at + Math.min(q.length, LINE_MATCH_MAX) + LINE_AFTER);
+  const text = content.slice(start, end).trim();
+  return `${start > messageStart ? "…" : ""}${text}${end < messageEnd ? "…" : ""}`;
+}
+
+/**
+ * Stream the un-indexed remainder of one session file for the first line matching `q`
+ * (already normalized). Used only for sessions whose text exceeded
  * MAX_CONTENT_CHARS, so the common case never pays for it.
  *
  * Nothing is retained: one 64 KB buffer plus the partial line carried between
@@ -323,12 +366,12 @@ const SEARCH_SCAN_YIELD_EVERY = 256;
  * reads. Matching stays within one message, exactly as it does against the
  * in-memory index (both join messages with "\n" so a query cannot span them).
  */
-async function scanTail(filePath: string, startOffset: number, q: string): Promise<boolean> {
+async function scanTail(filePath: string, startOffset: number, q: string): Promise<string | null> {
   // Symlink-safe: a planted link under ~/.claude/projects/ must not
   // make us read (and display) a file outside the transcript tree.
   const fd = openFileNoFollow(filePath);
   if (fd === null) {
-    return false;
+    return null;
   }
 
   const buf = Buffer.alloc(READ_CHUNK);
@@ -347,8 +390,8 @@ async function scanTail(filePath: string, startOffset: number, q: string): Promi
       pos += bytesRead;
       for (const line of decoder.push(buf, bytesRead)) {
         if (!line.trim()) continue;
-        const text = extractLineText(line);
-        if (text && text.toLowerCase().includes(q)) return true;
+        const found = matchingLine(extractLineText(line), q);
+        if (found !== null) return found;
       }
       // Yield between chunks: a multi-megabyte tail must not block the host
       // while the user is still typing.
@@ -357,18 +400,17 @@ async function scanTail(filePath: string, startOffset: number, q: string): Promi
 
     const leftover = decoder.end();
     if (leftover.trim()) {
-      const text = extractLineText(leftover);
-      if (text && text.toLowerCase().includes(q)) return true;
+      return matchingLine(extractLineText(leftover), q);
     }
-    return false;
+    return null;
   } finally {
     fs.closeSync(fd);
   }
 }
 
 /**
- * Return the session IDs whose content matches the query. The query
- * is lowercased before matching since the index is pre-lowered.
+ * Return the sessions whose content matches the query, each with the line
+ * that matched.
  * Empty or whitespace-only queries return an empty list — callers
  * decide what "no query" means in their UX.
  *
@@ -378,30 +420,34 @@ async function scanTail(filePath: string, startOffset: number, q: string): Promi
  * it runs only for the sessions that need it and only after the cheap pass has
  * ruled them out.
  */
-export async function searchContent(query: string): Promise<string[]> {
-  const q = query.trim().toLowerCase();
+export async function searchContent(query: string): Promise<SearchHit[]> {
+  const q = normalizeSearchText(query);
   if (!q) return [];
   // Snapshot the entries (id + content refs — no string copies, so cheap) so
   // the scan is stable even if the background indexer mutates the LRU while we
   // yield. entries() is non-promoting; matched ids are promoted afterwards via
   // index.get() so a session the user keeps searching for survives eviction.
   const snapshot = [...index.entries()];
-  const hits: string[] = [];
+  const hits: SearchHit[] = [];
   const tails: Array<[string, IndexEntry]> = [];
-  for (let i = 0; i < snapshot.length; i++) {
-    const [id, entry] = snapshot[i];
-    if (entry.content.includes(q)) hits.push(id);
+  let scanned = 0;
+  for (const [id, entry] of snapshot) {
+    const line = matchingLine(entry.content, q);
+    if (line !== null) hits.push({ id, line });
     else if (entry.truncated) tails.push([id, entry]);
     // Yield periodically so a large index does not monopolise the event loop
     // mid-search on a heavy install.
-    if (i > 0 && i % SEARCH_SCAN_YIELD_EVERY === 0) {
+    scanned += entry.content.length;
+    if (scanned >= SEARCH_SCAN_YIELD_CHARS) {
+      scanned = 0;
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
   for (const [id, entry] of tails) {
-    if (await scanTail(entry.filePath, entry.tailOffset, q)) hits.push(id);
+    const line = await scanTail(entry.filePath, entry.tailOffset, q);
+    if (line !== null) hits.push({ id, line });
   }
-  for (const id of hits) index.get(id);
+  for (const { id } of hits) index.get(id);
   return hits;
 }
 

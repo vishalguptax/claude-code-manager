@@ -216,12 +216,12 @@
             "all"
           ],
           "enumDescriptions": [
-            "Show top 20 most recent sessions",
-            "Show sessions from the past week",
-            "Show sessions from the past month",
-            "Show all sessions"
+            "Open the Recent tab: running sessions and the 20 most recent",
+            "Open the All tab, which lists sessions by date",
+            "Open the All tab, which lists sessions by date",
+            "Open the All tab"
           ],
-          "description": "Default date filter when opening the sessions tab."
+          "description": "Which session list tab opens first, until you pick one yourself. The sidebar then remembers your last tab."
         },
         "claudeManager.sessions.defaultProject": {
           "type": "string",

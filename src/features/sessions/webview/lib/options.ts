@@ -60,7 +60,7 @@ export function buildProjectOptions(
   let currentCount = 0;
   let totalCount = 0;
   // Every dimension except project, so each project's count reflects the
-  // date / branch / worktree filters the user already has applied.
+  // branch / worktree filters the user already has applied.
   for (const s of sessions) {
     if (!matchesScope(s, scope, "project")) continue;
     totalCount++;
@@ -144,7 +144,7 @@ export function buildBranchOptions(
   // option whose value IS the repoRoot) — comparing that against s.project
   // matched nothing, so picking a collapsed repo emptied the branch dropdown.
   // Every dimension except branch — so each option's count is what the list
-  // would show if the user picked it, with the date and worktree filters they
+  // would show if the user picked it, with the tab and worktree filter they
   // already have applied still in force.
   const inScope = (s: Session): boolean => matchesScope(s, scope, "branch");
 

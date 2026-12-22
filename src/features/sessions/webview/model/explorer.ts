@@ -184,7 +184,7 @@ export const explorerProjectOptionsSignal = computed<ProjectOption[]>(() =>
   buildProjectOptions(sessionsSignal.value, {
     ...currentScope(),
     project: explorerProjectSignal.value,
-    date: "all",
+    savedOnly: false,
     branch: "all",
     worktree: "all",
     showArchived: false,

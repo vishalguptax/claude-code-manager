@@ -54,7 +54,7 @@ export function splitHighlight(
   return out;
 }
 
-function Highlighted({ text, query }: { text: string; query: string }) {
+export function Highlighted({ text, query }: { text: string; query: string }) {
   return (
     <>
       {splitHighlight(text, query).map((seg, i) =>

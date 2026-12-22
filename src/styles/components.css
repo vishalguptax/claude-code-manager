@@ -534,26 +534,26 @@
 
 
 /* ──────────────────────────────────────────────────────────────────────────────
-   Scope Filter / Date range — panel-edge placement only.
+   Scope Filter / Session tabs — panel-edge placement only.
 
    Both are now the shared <Segmented> control (the `.vsc-segmented` track look
    lives in components-native.css). `.scope-filter` is applied DIRECTLY to the
    `.vsc-segmented` element, so its edge insets use MARGIN (not padding, which
    would fight the track's internal padding) to align the control with the
-   search box and list rows. `.date-chips` is a wrapper element, so it can use
-   padding. The selected-state visuals (no longer primary blue) come entirely
+   search box and list rows. `.session-tabs` is a wrapper element, so it can
+   use padding. The selected-state visuals (no longer primary blue) come entirely
    from `.vsc-segmented`.
    ────────────────────────────────────────────────────────────────────────────── */
 
 .scope-filter {
   /* Same --space-sm vertical rhythm as the sibling control rows (search-row /
-     filter-row / date-chips / list-header) so the scope segmented sits on the
+     filter-row / session-tabs / list-header) so the scope segmented sits on the
      unified control-row spacing on every feature tab. */
   margin: var(--space-sm) var(--space-2xl) 0;
   flex-shrink: 0;
 }
 
-.date-chips {
+.session-tabs {
   padding: var(--space-sm) var(--space-2xl);
   flex-shrink: 0;
 }

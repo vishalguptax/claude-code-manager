@@ -4,12 +4,11 @@ import { describe, expect, it } from "vitest";
 import { SessionsSkeleton } from "./SessionsSkeleton";
 
 describe("SessionsSkeleton", () => {
-  it("mirrors the sessions list shell: actions, search, filters, chips, rows", () => {
+  it("mirrors the sessions list shell: actions, search, tabs, rows", () => {
     const { container } = render(<SessionsSkeleton />);
     expect(container.querySelector(".skeleton-actions")).toBeTruthy();
     expect(container.querySelector(".search-row")).toBeTruthy();
-    expect(container.querySelector(".skeleton-filter-row")).toBeTruthy();
-    expect(container.querySelector(".skeleton-chips-row")).toBeTruthy();
+    expect(container.querySelector(".skeleton-tabs-row")).toBeTruthy();
     // Rows reuse the real `.session-item` + `.item-row1/.item-prompt/.item-row2`
     // structure so spacing matches the loaded row.
     expect(container.querySelector(".skeleton-list-rows > .item.session-item")).toBeTruthy();

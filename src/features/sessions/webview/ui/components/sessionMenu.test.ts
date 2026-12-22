@@ -31,7 +31,7 @@ describe("buildSessionMenuItems", () => {
     expect(labels).toEqual([
       "Open in editor",
       "Rename session",
-      "Pin to top",
+      "Pin",
       "Move to folder…",
       "Fork & Resume",
       "Copy resume command",
@@ -76,7 +76,7 @@ describe("buildSessionMenuItems", () => {
   });
 
   it("Pin posts pinSession", () => {
-    expect(fire("Pin to top")).toEqual({ type: "pinSession", sessionId: "sid" });
+    expect(fire("Pin")).toEqual({ type: "pinSession", sessionId: "sid" });
   });
 
   it("Fork & Resume posts forkSession", () => {

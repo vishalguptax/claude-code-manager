@@ -41,12 +41,11 @@ function scope(over: Partial<FilterScope> = {}): FilterScope {
     project: "all",
     currentProject: "",
     workspaceResolved: false,
-    date: "all",
+    savedOnly: false,
     branch: "all",
     worktree: "all",
     worktrees: {},
     repoRoot: null,
-    now: 10_000,
     archived: NONE,
     showArchived: false,
     ...over,
@@ -222,31 +221,29 @@ describe("option counts describe the visible list", () => {
     session({ id: "d", branch: "dev", endTime: NOW - 2000 }),
   ];
 
-  it("branch counts honour the active date filter", () => {
-    // Regression: the builders applied the project scope but ignored date, so
-    // with "7 days" selected the dropdown advertised all-time counts. On a real
-    // profile it offered "(no branch) 71" against a list showing 2, which is
-    // what made the branch filter look broken.
-    const all = buildBranchOptions(sessions, "", scope({ now: NOW }));
+  it("branch counts honour the Saved tab", () => {
+    // Regression class: a builder that ignores part of the scope advertises
+    // counts for a list the user is not looking at.
+    const all = buildBranchOptions(sessions, "", scope());
     expect(all.find((o) => o.value === "main")?.count).toBe(3);
 
-    const week = buildBranchOptions(sessions, "", scope({ date: "week", now: NOW }));
-    expect(week.find((o) => o.value === "main")?.count).toBe(1);
-    expect(week.find((o) => o.value === "all")?.count).toBe(2);
+    const saved = buildBranchOptions(sessions, "", scope({ savedOnly: true, pinned: new Set(["a", "d"]) }));
+    expect(saved.find((o) => o.value === "main")?.count).toBe(1);
+    expect(saved.find((o) => o.value === "all")?.count).toBe(2);
   });
 
   it("branch counts ignore the branch filter itself", () => {
     // Otherwise every option but the selected one would read zero and the
     // dropdown could never be used to switch branches.
-    const opts = buildBranchOptions(sessions, "", scope({ branch: "dev", now: NOW }));
+    const opts = buildBranchOptions(sessions, "", scope({ branch: "dev" }));
     expect(opts.find((o) => o.value === "main")?.count).toBe(3);
     expect(opts.find((o) => o.value === "dev")?.count).toBe(1);
   });
 
-  it("project counts honour the active branch and date filters", () => {
+  it("project counts honour the active branch filter", () => {
     const opts = buildProjectOptions(
       sessions,
-      scope({ branch: "dev", date: "week", now: NOW }),
+      scope({ branch: "dev" }),
     );
     expect(opts.find((o) => o.value === "all")?.count).toBe(1);
   });

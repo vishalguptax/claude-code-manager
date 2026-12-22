@@ -6,13 +6,16 @@ import type { Session } from "../../../types";
 import { ListView } from "./ListView";
 import {
   bulkModeSignal,
-  filterDateSignal,
   filterProjectSignal,
+  currentProjectSignal,
+  folderNamesSignal,
   foldersSignal,
+  setFullTextHits,
   pinnedSignal,
   searchQuerySignal,
   selectionSignal,
   sessionsSignal,
+  tabSignal,
   _resetSessionsSignals,
 } from "../../model";
 
@@ -47,7 +50,7 @@ describe("ListView", () => {
   beforeEach(() => {
     _resetSessionsSignals();
     filterProjectSignal.value = "all";
-    filterDateSignal.value = "all";
+    tabSignal.value = "all";
   });
 
   it("shows the empty state when there are no sessions", () => {
@@ -116,20 +119,74 @@ describe("ListView", () => {
     expect(container.querySelector(".session-group-count")?.textContent).toBe("2");
   });
 
-  it("puts Today ahead of Pinned so today's work leads the list", () => {
-    const now = Date.now();
-    sessionsSignal.value = [
-      session("todays", { endTime: now }),
-      session("old-pin", { endTime: now - 20 * 86400000 }),
-    ];
-    pinnedSignal.value = new Set(["old-pin"]);
+  it("Saved shows pins and folders, an empty folder included", () => {
+    tabSignal.value = "saved";
+    sessionsSignal.value = [session("a1"), session("b2"), session("c3")];
+    pinnedSignal.value = new Set(["a1"]);
+    foldersSignal.value = new Map([["b2", "auth"]]);
+    folderNamesSignal.value = ["auth", "empty"];
     const { container } = render(h(ListView, {}));
-    const headers = Array.from(container.querySelectorAll(".session-group-label")).map(
-      (h) => h.textContent,
-    );
-    expect(headers[0]).toBe("Today");
-    expect(headers).toContain("Pinned");
-    expect(headers.indexOf("Pinned")).toBeGreaterThan(0);
+    expect(
+      [...container.querySelectorAll(".session-group-label")].map((el) => el.textContent),
+    ).toEqual(["Pinned", "auth", "empty"]);
+    expect(
+      [...container.querySelectorAll(".session-item")].map((el) => el.getAttribute("data-id")),
+    ).toEqual(["a1", "b2"]);
+  });
+
+  it("explains an empty Saved tab", () => {
+    tabSignal.value = "saved";
+    sessionsSignal.value = [session("a")];
+    const { getByText } = render(h(ListView, {}));
+    expect(getByText("Nothing saved yet")).toBeTruthy();
+  });
+
+  it("offers every project when a search only matches elsewhere", () => {
+    filterProjectSignal.value = "current";
+    currentProjectSignal.value = "here";
+    sessionsSignal.value = [session("a", { searchHaystack: "widget" })];
+    searchQuerySignal.value = "widget";
+    const { container, getByText } = render(h(ListView, {}));
+    expect(container.querySelectorAll(".session-item")).toHaveLength(0);
+    fireEvent.click(getByText("Search all projects"));
+    expect(filterProjectSignal.value).toBe("all");
+  });
+
+  it("shows the matching transcript line with the match marked", () => {
+    sessionsSignal.value = [session("a", { name: "Title", prompts: ["opening prompt"] })];
+    searchQuerySignal.value = "token";
+    setFullTextHits("token", ["a"], { a: "…refresh the Token before" });
+    const { container } = render(h(ListView, {}));
+    expect(container.querySelector(".item-match")?.textContent).toBe("…refresh the Token before");
+    expect(container.querySelector(".item-match mark")?.textContent).toBe("Token");
+    // It replaces the opening prompt rather than adding a third line.
+    expect(container.querySelector(".item-prompt")).toBeNull();
+  });
+
+  it("drops lines that belong to an earlier query", () => {
+    sessionsSignal.value = [session("a", { searchHaystack: "token refresh" })];
+    searchQuerySignal.value = "token";
+    setFullTextHits("token", ["a"], { a: "the token" });
+    searchQuerySignal.value = "token refresh";
+    const { container } = render(h(ListView, {}));
+    expect(container.querySelectorAll(".session-item")).toHaveLength(1);
+    expect(container.querySelector(".item-match")).toBeNull();
+  });
+
+  it("shows the project when the search matched its name", () => {
+    filterProjectSignal.value = "current";
+    sessionsSignal.value = [session("a", { project: "Acme", searchHaystack: "acme" })];
+    searchQuerySignal.value = "acme";
+    const { container } = render(h(ListView, {}));
+    expect(container.querySelector('[title="Project: Acme"]')).toBeTruthy();
+  });
+
+  it("names a search result's folder", () => {
+    sessionsSignal.value = [session("a")];
+    foldersSignal.value = new Map([["a", "auth"]]);
+    searchQuerySignal.value = "prompt";
+    const { container } = render(h(ListView, {}));
+    expect(container.querySelector('[title="Folder: auth"]')).toBeTruthy();
   });
 
   it("collapses a section on header click and hides only its rows", () => {
@@ -181,13 +238,16 @@ describe("ListView", () => {
 
   it("renders a folder section and opens folder actions from its header", () => {
     const now = Date.now();
+    tabSignal.value = "saved";
     sessionsSignal.value = [session("a", { endTime: now }), session("b", { endTime: now - 1 })];
+    pinnedSignal.value = new Set(["a"]);
     foldersSignal.value = new Map([["b", "auth"]]);
+    folderNamesSignal.value = ["auth"];
     const { container } = render(h(ListView, {}));
     const labels = Array.from(container.querySelectorAll(".session-group-label")).map(
       (el) => el.textContent,
     );
-    expect(labels).toEqual(["Today", "auth"]);
+    expect(labels).toEqual(["Pinned", "auth"]);
 
     const folderHeader = container.querySelectorAll(".session-group-header")[1];
     fireEvent.contextMenu(folderHeader, { clientX: 5, clientY: 5 });

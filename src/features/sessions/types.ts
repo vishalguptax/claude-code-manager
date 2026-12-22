@@ -335,9 +335,10 @@ export type ExtensionMessage =
   /**
    * Reply to a `searchFullText` request. `query` echoes back the input so the
    * webview can ignore stale replies for a query the user has since changed.
-   * `ids` are session IDs whose transcript content matched.
+   * `ids` are session IDs whose transcript content matched, and
+   * `lines` the text around the first match in each, by session ID.
    */
-  | { type: "fullTextResults"; query: string; ids: string[] }
+  | { type: "fullTextResults"; query: string; ids: string[]; lines: Record<string, string> }
   /**
    * The background transcript index finished building. Sent on every build
    * completion, because a search issued while the index was still filling

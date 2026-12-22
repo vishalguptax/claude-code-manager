@@ -96,7 +96,7 @@ export function handleMessage(msg: Message): void {
       currentBranchSignal.value = msg.data;
       break;
     case "fullTextResults":
-      setFullTextHits(msg.query, msg.ids);
+      setFullTextHits(msg.query, msg.ids, msg.lines);
       break;
     case "searchIndexReady": {
       markSearchIndexReady();

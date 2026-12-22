@@ -6,12 +6,12 @@ import type { Session } from "../../../types";
 import { ActionsBar } from "./ActionsBar";
 import { Filters } from "./Filters";
 import { ListHeader } from "./ListHeader";
+import { SessionTabs } from "./SessionTabs";
 import {
   applyDefaultFilters,
   bulkModeSignal,
   currentBranchSignal,
   filterBranchSignal,
-  filterDateSignal,
   filterProjectSignal,
   filterWorktreeSignal,
   pinnedSignal,
@@ -19,6 +19,11 @@ import {
   selectionSignal,
   sessionsSignal,
   setBulkMode,
+  archivedSignal,
+  currentProjectSignal,
+  searchQuerySignal,
+  showArchivedSignal,
+  tabSignal,
   _resetSessionsSignals,
 } from "../../model";
 
@@ -72,30 +77,6 @@ describe("Filters", () => {
     expect(container.querySelector(".vsc-search")).toBeTruthy();
     openFilters(container);
     expect(container.querySelector(".filter-panel")).toBeTruthy();
-  });
-
-  it("renders the date range as a Segmented control with the active one selected", () => {
-    filterDateSignal.value = "week";
-    const { container } = render(h(Filters, {}));
-    openFilters(container);
-    // "Week" now appears twice — once as the active-filter chip, once as the
-    // segment — so scope the query to the control under test.
-    const seg = [...container.querySelectorAll(".vsc-segmented-seg")].find(
-      (b) => b.textContent?.trim() === "Week",
-    ) as HTMLButtonElement;
-    expect(seg.getAttribute("aria-checked")).toBe("true");
-    expect(seg.classList.contains("active")).toBe(true);
-  });
-
-  it("changes the date filter on segment click", () => {
-    const { container } = render(h(Filters, {}));
-    openFilters(container);
-    fireEvent.click(
-      [...container.querySelectorAll(".vsc-segmented-seg")].find(
-        (b) => b.textContent?.trim() === "Month",
-      ) as HTMLButtonElement,
-    );
-    expect(filterDateSignal.value).toBe("month");
   });
 
   it("renders the project dropdown trigger and lists one option per project when open", () => {
@@ -167,36 +148,12 @@ describe("Filters", () => {
  */
 describe("Filters — active chips", () => {
   // A chip means "you have narrowed past your OWN default", not past some
-  // hardcoded widest value. That distinction is the whole reason the chip row
-  // can replace three permanent rows of pickers: comparing against "all" put
-  // Recent + This Project on screen for every user at rest, which is just the
-  // old filter bar with fewer controls.
-  it("shows nothing when both filters sit on the user's defaults", () => {
+  // hardcoded widest value, which would show one to every user at rest.
+  it("shows nothing when the filters sit on the user's defaults", () => {
     applyDefaultFilters("recent", "current");
-    filterDateSignal.value = "recent";
     filterProjectSignal.value = "current";
     const { container } = render(h(Filters, {}));
     expect(container.querySelector(".filter-chips")).toBeNull();
-  });
-
-  it("shows a chip once the date is narrowed past the default", () => {
-    applyDefaultFilters("recent", "current");
-    filterProjectSignal.value = "current";
-    filterDateSignal.value = "week";
-    const { container } = render(h(Filters, {}));
-    expect(container.querySelector(".filter-chip-label")?.textContent).toBe("Week");
-  });
-
-  // Clearing returns to the user's default, not to "all": taking someone past
-  // their own configured baseline is overriding a preference, not clearing a
-  // filter.
-  it("clears back to the configured default, not to all", () => {
-    applyDefaultFilters("recent", "current");
-    filterProjectSignal.value = "current";
-    filterDateSignal.value = "all";
-    const { container } = render(h(Filters, {}));
-    fireEvent.click(container.querySelector(".filter-chip-clear") as HTMLButtonElement);
-    expect(filterDateSignal.value).toBe("recent");
   });
 
   // A user whose default is "all projects" gets a chip for scoping to one, and
@@ -204,7 +161,6 @@ describe("Filters — active chips", () => {
   // or not depending on whose baseline it is.
   it("chips the project only when it differs from that user's default", () => {
     applyDefaultFilters("recent", "all");
-    filterDateSignal.value = "recent";
     filterProjectSignal.value = "current";
     const scoped = render(h(Filters, {}));
     expect(
@@ -219,32 +175,47 @@ describe("Filters — active chips", () => {
 
   it("offers Clear all only once there are more than two chips", () => {
     applyDefaultFilters("recent", "current");
-    filterDateSignal.value = "week";
     filterProjectSignal.value = "all";
+    filterBranchSignal.value = "dev";
     const two = render(h(Filters, {}));
     expect(two.container.querySelectorAll(".filter-chip").length).toBe(2);
     expect(two.container.querySelector(".filter-chip-clear-all")).toBeNull();
     two.unmount();
 
-    filterBranchSignal.value = "dev";
     filterWorktreeSignal.value = "claude";
     const { container } = render(h(Filters, {}));
-    expect(container.querySelectorAll(".filter-chip").length).toBe(4);
+    expect(container.querySelectorAll(".filter-chip").length).toBe(3);
     fireEvent.click(container.querySelector(".filter-chip-clear-all") as HTMLButtonElement);
-    expect(filterDateSignal.value).toBe("recent");
     expect(filterProjectSignal.value).toBe("current");
     expect(filterBranchSignal.value).toBe("all");
     expect(filterWorktreeSignal.value).toBe("all");
   });
 
-  it("names the filter in the clear button's accessible label", () => {
+  // Clearing returns to the user's default, not to "all": going past their own
+  // configured baseline overrides a preference, it does not clear a filter.
+  it("names the filter in the clear button and clears back to the default", () => {
     applyDefaultFilters("recent", "current");
-    filterProjectSignal.value = "current";
-    filterDateSignal.value = "week";
+    filterProjectSignal.value = "all";
     const { container } = render(h(Filters, {}));
-    expect(container.querySelector(".filter-chip-clear")?.getAttribute("aria-label")).toBe(
-      "Clear filter: Date range",
-    );
+    const clear = container.querySelector(".filter-chip-clear") as HTMLButtonElement;
+    expect(clear.getAttribute("aria-label")).toBe("Clear filter: Project");
+    fireEvent.click(clear);
+    expect(filterProjectSignal.value).toBe("current");
+  });
+});
+
+describe("SessionTabs", () => {
+  it("marks the current tab and switches on click", () => {
+    const { getByText } = render(h(SessionTabs, {}));
+    expect(getByText("Recent").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(getByText("Saved"));
+    expect(tabSignal.value).toBe("saved");
+  });
+
+  it("is disabled while searching, since results come from every tab", () => {
+    searchQuerySignal.value = "token";
+    const { getByText } = render(h(SessionTabs, {}));
+    expect((getByText("All") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -253,6 +224,43 @@ describe("ListHeader", () => {
     const { getByText } = render(h(ListHeader, { totalCount: 5 }));
     expect(getByText("5 sessions")).toBeTruthy();
     expect(getByText("Select")).toBeTruthy();
+  });
+
+  it("offers New folder on Saved only", () => {
+    const recent = render(h(ListHeader, { totalCount: 5 }));
+    expect(recent.queryByLabelText("New folder")).toBeNull();
+    recent.unmount();
+    tabSignal.value = "saved";
+    const { getByLabelText } = render(h(ListHeader, { totalCount: 5 }));
+    fireEvent.click(getByLabelText("New folder"));
+    expect(post).toHaveBeenCalledWith({ type: "createFolder" });
+  });
+
+  it("opens the archive from All once something is archived", () => {
+    tabSignal.value = "all";
+    sessionsSignal.value = [session("a")];
+    const none = render(h(ListHeader, { totalCount: 1 }));
+    expect(none.queryByLabelText("Show archived sessions")).toBeNull();
+    none.unmount();
+    archivedSignal.value = new Set(["a"]);
+    const { getByLabelText, getByText } = render(h(ListHeader, { totalCount: 1 }));
+    fireEvent.click(getByLabelText("Show archived sessions"));
+    expect(showArchivedSignal.value).toBe(true);
+    expect(getByText("1 archived")).toBeTruthy();
+    expect(getByLabelText("Back to all sessions")).toBeTruthy();
+  });
+
+  it("counts matches while searching and offers the ones in other projects", () => {
+    sessionsSignal.value = [
+      session("a", { projectKey: "alpha", searchHaystack: "widget" }),
+      session("b", { projectKey: "beta", searchHaystack: "widget" }),
+    ];
+    currentProjectSignal.value = "alpha";
+    searchQuerySignal.value = "widget";
+    const { getByText } = render(h(ListHeader, { totalCount: 1 }));
+    expect(getByText("1 match")).toBeTruthy();
+    fireEvent.click(getByText("+1 elsewhere"));
+    expect(filterProjectSignal.value).toBe("all");
   });
 
   it("opens the sessions explorer from the strip", () => {

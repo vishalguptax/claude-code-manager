@@ -3,11 +3,11 @@
  * the swap to data has no layout shift:
  *   - the `.actions-bar` button row (New / Temp / Continue / Restore / Import);
  *   - the `.search-row` (search field + refresh button);
- *   - the `.filter-row` (project + branch dropdowns) and the date-chip row;
+ *   - the `.session-tabs` row (Recent / Saved / All);
  *   - ~14 session rows, each a title + relative-time line, a prompt line, and a
  *     branch-badge + project meta line, sized to the virtualizer's 64px row.
  *
- * Reuses the same `.actions-bar` / `.search-row` / `.filter-row` / `.date-chips`
+ * Reuses the same `.actions-bar` / `.search-row` / `.session-tabs`
  * insets and `--h-control` field height the real controls use, plus the fixed
  * session-row height, so the placeholder occupies the live layout's footprint.
  *
@@ -51,13 +51,8 @@ export function SessionsSkeleton() {
         <SkeletonBlock width="var(--h-control)" height="var(--h-control)" />
       </div>
 
-      <div class="skeleton-filter-row">
+      <div class="skeleton-tabs-row">
         <SkeletonBlock height="var(--h-control)" />
-        <SkeletonBlock height="var(--h-control)" />
-      </div>
-
-      <div class="skeleton-chips-row">
-        <SkeletonBlock width={180} height="var(--h-control-sm)" radius={6} />
       </div>
 
       <div class="list skeleton-list-rows">

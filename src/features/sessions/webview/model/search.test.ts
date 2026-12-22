@@ -12,6 +12,7 @@ import {
   fullTextLoadingSignal,
   fullTextSignal,
   searchQuerySignal,
+  searchTextSignal,
 } from "./signals";
 
 beforeEach(() => {
@@ -27,6 +28,17 @@ describe("applySearchQuery", () => {
     expect(post).toHaveBeenCalledWith({ type: "searchFullText", query: "token refresh" });
   });
 
+  it("keeps the typed text as typed, so a pause after a space does not eat it", () => {
+    applySearchQuery("Fix ");
+    expect(searchQuerySignal.value).toBe("fix");
+    expect(searchTextSignal.value).toBe("Fix ");
+  });
+
+  it("matches pasted text across line breaks and formatting", () => {
+    applySearchQuery("run `pnpm test`\n  now");
+    expect(searchQuerySignal.value).toBe("run pnpm test now");
+  });
+
   it("skips the transcript scan for a query too short to be useful", () => {
     applySearchQuery("a");
     expect(searchQuerySignal.value).toBe("a");
@@ -34,7 +46,7 @@ describe("applySearchQuery", () => {
   });
 
   it("clears earlier transcript hits when the query is cleared", () => {
-    fullTextSignal.value = { query: "old", ids: new Set(["x"]) };
+    fullTextSignal.value = { query: "old", ids: new Set(["x"]), lines: {} };
     applySearchQuery("");
     expect(searchQuerySignal.value).toBe("");
     expect(fullTextSignal.value.ids.size).toBe(0);

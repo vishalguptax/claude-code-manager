@@ -1,7 +1,7 @@
 /**
  * Segmented — the single segmented-control primitive for the webview. A row of
- * mutually-exclusive segments where exactly one is active: date ranges
- * (Recent/Week/Month/All), scope filters (All/Project/Global/Plugin), usage
+ * mutually-exclusive segments where exactly one is active: session tabs
+ * (Recent/Saved/All), scope filters (All/Project/Global/Plugin), usage
  * periods (7 days/30 days/All time). One control wired to the design-system
  * role tokens, used wherever a row of toggle segments is needed.
  *
@@ -18,7 +18,7 @@
  * order.
  *
  * Generic over the option value type so feature unions (`"all" | "project" | …`,
- * `DateFilter`, `TimePeriod`) flow through `onChange` without a cast.
+ * `SessionTab`, `TimePeriod`) flow through `onChange` without a cast.
  *
  * Keyboard: it is a `role="radiogroup"` of `role="radio"` buttons. Arrow
  * Left/Up selects the previous segment, Right/Down the next (wrapping), Home/End

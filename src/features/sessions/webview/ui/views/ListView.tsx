@@ -1,31 +1,35 @@
 /**
- * The session list: launch actions, filters, the count/bulk header, a
- * virtualized list of session rows with date-group section headers, and the
+ * The session list: launch actions, search, tabs, the count/bulk header, a
+ * virtualized list of session rows with section headers, and the
  * app footer.
  *
  * The list is virtualized (special-consideration B) so 5,000+ sessions scroll
  * in constant time. Section headers are interleaved into the same row array
- * the virtualizer renders — see `buildRows` (sessions `lib`) for the section
- * order and the day/week/month ladder. `ITEM_HEIGHT` is only the pre-measure
+ * the virtualizer renders — see `buildTimeRows` and `buildSavedRows` (sessions
+ * `lib`) for the section order. `ITEM_HEIGHT` is only the pre-measure
  * estimate: VirtualList measures each rendered row, so the short header rows
  * and taller session rows coexist without offset drift.
  *
  * Headers are collapsible. Collapsing a section drops its rows from
- * `buildRows` output entirely, so the virtualizer never sees them — no
+ * the row array entirely, so the virtualizer never sees them — no
  * per-row hidden state, and the row count shrinks with the view.
  */
 import { useEffect, useState } from "preact/hooks";
 import { Button, ContextMenu, EmptyState, VirtualList } from "../../../../../webview/shared/ui";
 import {
+  applySearchQuery,
   bulkModeSignal,
-  clearFullTextHits,
   clearSelection,
   currentProjectSignal,
   currentRepoRootSignal,
   detailLoadingSignal,
+  filterProjectSignal,
   filteredSignal,
+  foldersSignal,
+  fullTextSignal,
   openTerminalsSignal,
   otherAccountsSignal,
+  otherProjectMatchesSignal,
   rowsSignal,
   tempSessionsSignal,
   pinnedSignal,
@@ -35,12 +39,15 @@ import {
   selectionSignal,
   archivedSignal,
   sessionsSignal,
+  showArchivedSignal,
+  tabSignal,
   toggleGroupCollapsed,
   toggleSelected,
   viewSignal,
   workspaceResolvedSignal,
   worktreesSignal,
 } from "../../model";
+import { normalizeSearchText } from "../../../../../core/searchText";
 import { isOtherProject } from "../../lib";
 import {
   sendGetSessionDetail,
@@ -52,6 +59,7 @@ import { Filters } from "../components/Filters";
 import { GroupHeader } from "../components/GroupHeader";
 import { ListHeader } from "../components/ListHeader";
 import { SessionItem } from "../components/SessionItem";
+import { SessionTabs } from "../components/SessionTabs";
 import { buildFolderMenuItems, buildSessionMenuItems } from "../components/sessionMenu";
 
 /**
@@ -64,6 +72,61 @@ const ITEM_HEIGHT = 64;
 /** The one open context menu: a session row's, or a folder header's. */
 type MenuState = { x: number; y: number } & ({ sessionId: string } | { folder: string });
 
+/** What an empty list means depends on why it is empty. */
+function EmptyList() {
+  if (searchQuerySignal.value) {
+    const elsewhere = otherProjectMatchesSignal.value;
+    return (
+      <EmptyState
+        icon="search-slash"
+        title="No matching sessions"
+        description={
+          elsewhere > 0
+            ? "Nothing matches in this project, but other projects have matches."
+            : "Try fewer or different words."
+        }
+      >
+        {elsewhere > 0 ? (
+          <Button
+            variant="primary"
+            onClick={() => {
+              filterProjectSignal.value = "all";
+            }}
+          >
+            Search all projects
+          </Button>
+        ) : null}
+        <Button onClick={() => applySearchQuery("")}>Clear search</Button>
+      </EmptyState>
+    );
+  }
+  if (showArchivedSignal.value) {
+    return (
+      <EmptyState
+        icon="archive"
+        title="Nothing archived"
+        description="Right-click a session and choose Archive to move it out of the way."
+      />
+    );
+  }
+  if (tabSignal.value === "saved") {
+    return (
+      <EmptyState
+        icon="pin"
+        title="Nothing saved yet"
+        description="Right-click a session to pin it or move it to a folder. It will stay here."
+      />
+    );
+  }
+  return (
+    <EmptyState
+      icon="inbox"
+      title="No sessions yet"
+      description="Start a new Claude Code session — your history will appear here."
+    />
+  );
+}
+
 export function ListView() {
   const filtered = filteredSignal.value;
   const total = filtered.length;
@@ -72,6 +135,11 @@ export function ListView() {
   const selection = selectionSignal.value;
   const bulk = bulkModeSignal.value;
   const query = searchQuerySignal.value;
+  const searching = query !== "";
+  // Hits for an older query stay around until the new ones land; not their lines.
+  const matchLines = fullTextSignal.value.query === query ? fullTextSignal.value.lines : {};
+  const folders = foldersSignal.value;
+  const allProjects = filterProjectSignal.value === "all";
   const openTerminals = openTerminalsSignal.value;
   const tempSessions = tempSessionsSignal.value;
   const otherAccounts = otherAccountsSignal.value;
@@ -140,34 +208,15 @@ export function ListView() {
     <div class="panel" id="listView">
       <ActionsBar />
       <Filters />
+      <SessionTabs />
       <ListHeader totalCount={total} />
-      {total === 0 ? (
-        query ? (
-          <EmptyState
-            icon="search-slash"
-            title="No matching sessions"
-            description="Try a different keyword or clear the search to see all sessions."
-          >
-            <Button
-              onClick={() => {
-                // The search box is controlled by searchQuerySignal, so clearing
-                // the signal re-syncs the shared <SearchInput> mirror to empty.
-                searchQuerySignal.value = "";
-                clearFullTextHits();
-              }}
-            >
-              Clear search
-            </Button>
-          </EmptyState>
-        ) : (
-          <EmptyState
-            icon="inbox"
-            title="No sessions yet"
-            description="Start a new Claude Code session — your history will appear here."
-          />
-        )
+      {/* Rows, not the session count: Saved can hold only empty folders. */}
+      {rows.length === 0 ? (
+        <EmptyList />
       ) : (
         <VirtualList
+          // Remount per list, so each tab opens at its top.
+          key={`${tabSignal.value}:${showArchivedSignal.value}`}
           label="Sessions"
           class="list"
           items={rows}
@@ -189,7 +238,7 @@ export function ListView() {
               />
             ) : (
               <SessionItem
-                key={row.session.id}
+                key={row.key}
                 session={row.session}
                 isActive={row.session.id === selectedId}
                 isPinned={pinned.has(row.session.id)}
@@ -199,6 +248,17 @@ export function ListView() {
                 isTemp={tempSessions.has(row.session.id)}
                 otherAccount={otherAccounts[row.session.id]}
                 worktree={worktrees[row.session.id]}
+                // Search also matches project names, so show the one that did.
+                showProject={
+                  allProjects ||
+                  (searching && normalizeSearchText(row.session.project).includes(query))
+                }
+                match={
+                  matchLines[row.session.id]
+                    ? { line: matchLines[row.session.id], query }
+                    : undefined
+                }
+                folder={searching ? folders.get(row.session.id) : undefined}
                 isDiffProject={isOtherProject(row.session, workspace)}
                 onSelect={openDetail}
                 onResume={resume}

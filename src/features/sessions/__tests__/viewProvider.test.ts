@@ -86,7 +86,7 @@ function makeFakeView(): FakeWebviewView {
 // once at the top level — per-test vi.doMock() misses the cached import
 // from the very first test in the file.
 let __mockedBranch = "";
-let __mockedSearchContent: (q: string) => string[] = () => [];
+let __mockedSearchContent: (q: string) => { id: string; line: string }[] = () => [];
 vi.mock("../../../extension/git", () => ({
   getCurrentBranch: () => __mockedBranch,
   onBranchChange: () => ({ dispose: () => {} }),
@@ -521,7 +521,13 @@ describe("ClaudeSessionViewProvider", () => {
       pinSession: () => ({ pinned: [], renames: {} }),
       unpinSession: () => ({ pinned: [], renames: {} }),
     }));
-    __mockedSearchContent = (q: string) => (q === "needle" ? ["sess-1", "sess-2"] : []);
+    __mockedSearchContent = (q: string) =>
+      q === "needle"
+        ? [
+            { id: "sess-1", line: "a needle" },
+            { id: "sess-2", line: "the needle" },
+          ]
+        : [];
 
     const { ClaudeSessionViewProvider } = await import("../viewProvider");
     const provider = new ClaudeSessionViewProvider({ fsPath: "/ext" } as vscode.Uri);
@@ -537,6 +543,7 @@ describe("ClaudeSessionViewProvider", () => {
     expect(reply).toBeDefined();
     expect(reply!.query).toBe("needle");
     expect(reply!.ids).toEqual(["sess-1", "sess-2"]);
+    expect(reply!.lines).toEqual({ "sess-1": "a needle", "sess-2": "the needle" });
 
     // Query that the stub does not know about returns empty ids.
     await handler!({ type: "searchFullText", query: "nothing-there" });

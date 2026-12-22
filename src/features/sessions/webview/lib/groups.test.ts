@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Session, SessionGroup } from "../../types";
-import { buildRows, flattenGroups, sessionDayLabel } from "./groups";
+import { type Row, buildSavedRows, buildTimeRows, flattenGroups, sessionDayLabel } from "./groups";
 
 function session(id: string, over: Partial<Session> = {}): Session {
   return {
@@ -81,7 +81,7 @@ describe("sessionDayLabel", () => {
   });
 
   it("produces labels in recency order for a descending timeline", () => {
-    // buildRows relies on labels changing monotonically as it walks a
+    // buildTimeRows relies on labels changing monotonically as it walks a
     // newest-first list; a bucket that reappeared later would split a section.
     const seen: string[] = [];
     for (let d = 0; d <= 40; d++) {
@@ -92,222 +92,87 @@ describe("sessionDayLabel", () => {
   });
 });
 
-describe("buildRows", () => {
-  const NOW = new Date(2026, 8, 9, 15, 0, 0).getTime();
-  const daysAgo = (n: number): number => new Date(2026, 8, 9 - n, 12, 0, 0).getTime();
+const NOW = new Date(2026, 8, 9, 15, 0, 0).getTime();
+const daysAgo = (n: number): number => new Date(2026, 8, 9 - n, 12, 0, 0).getTime();
+const at = (id: string, days: number, over: Partial<Session> = {}): Session =>
+  session(id, { endTime: daysAgo(days), ...over });
+const labels = (rows: Row[]): string[] => rows.flatMap((r) => (r.kind === "header" ? [r.label] : []));
+const ids = (rows: Row[]): string[] => rows.flatMap((r) => (r.kind === "session" ? [r.session.id] : []));
 
-  function s(id: string, endTime: number): Session {
-    return session(id, { endTime });
-  }
+describe("buildTimeRows", () => {
+  const rowsOf = (list: Session[], activeFirst = false, collapsed = new Set<string>()): Row[] =>
+    buildTimeRows(list, activeFirst, collapsed, NOW);
 
-  const labels = (rows: ReturnType<typeof buildRows>): string[] =>
-    rows.filter((r) => r.kind === "header").map((r) => (r as { label: string }).label);
-  const ids = (rows: ReturnType<typeof buildRows>): string[] =>
-    rows
-      .filter((r) => r.kind === "session")
-      .map((r) => (r as { session: Session }).session.id);
-
-  it("interleaves a header before each new date group", () => {
-    const rows = buildRows([s("a", daysAgo(0)), s("b", daysAgo(40))], new Set(), new Set(), NOW);
-    expect(rows[0]).toMatchObject({ kind: "header", label: "Today" });
-    expect(rows[1]).toMatchObject({ kind: "session" });
-    expect(rows[2]).toMatchObject({ kind: "header" });
-  });
-
-  describe("folders", () => {
-    const filed = (entries: [string, string][]): Map<string, string> => new Map(entries);
-
-    it("places folders between Today and Pinned, alphabetically, ignoring case", () => {
-      const rows = buildRows(
-        [
-          s("today", daysAgo(0)),
-          s("z1", daysAgo(3)),
-          s("a1", daysAgo(30)),
-          s("pin", daysAgo(20)),
-          s("old", daysAgo(40)),
-        ],
-        new Set(["pin"]),
-        new Set(),
-        NOW,
-        filed([
-          ["z1", "zeta"],
-          ["a1", "Alpha"],
-        ]),
-      );
-      expect(labels(rows).slice(0, 4)).toEqual(["Today", "Alpha", "zeta", "Pinned"]);
-      expect(ids(rows)).toEqual(["today", "a1", "z1", "pin", "old"]);
-    });
-
-    it("keeps a session filed today in its folder rather than in Today", () => {
-      const rows = buildRows(
-        [s("a", daysAgo(0)), s("b", daysAgo(0))],
-        new Set(),
-        new Set(),
-        NOW,
-        filed([["b", "auth"]]),
-      );
-      expect(labels(rows)).toEqual(["Today", "auth"]);
-      expect(ids(rows)).toEqual(["a", "b"]);
-    });
-
-    it("lets a folder win over Pinned, and Active win over a folder", () => {
-      const live = { ...s("live", daysAgo(0)), isLive: true };
-      const rows = buildRows(
-        [live, s("pinned", daysAgo(9))],
-        new Set(["pinned"]),
-        new Set(),
-        NOW,
-        filed([
-          ["live", "auth"],
-          ["pinned", "auth"],
-        ]),
-      );
-      expect(labels(rows)).toEqual(["Active", "auth"]);
-      expect(ids(rows)).toEqual(["live", "pinned"]);
-    });
-
-    it("keys a folder apart from a date section of the same name", () => {
-      const rows = buildRows(
-        [s("a", daysAgo(0)), s("b", daysAgo(4))],
-        new Set(),
-        new Set(["Today"]),
-        NOW,
-        filed([["b", "Today"]]),
-      );
-      const headers = rows.filter((r) => r.kind === "header");
-      expect(headers).toMatchObject([
-        { key: "Today", label: "Today", collapsed: true },
-        { key: "folder:Today", label: "Today", collapsed: false, folder: "Today" },
-      ]);
-      expect(headers[0]).not.toHaveProperty("folder");
-      expect(ids(rows)).toEqual(["b"]);
-    });
-
-    it("collapses a folder by its key, still reporting its count", () => {
-      const rows = buildRows(
-        [s("a", daysAgo(2)), s("b", daysAgo(5))],
-        new Set(),
-        new Set(["folder:auth"]),
-        NOW,
-        filed([
-          ["a", "auth"],
-          ["b", "auth"],
-        ]),
-      );
-      expect(rows).toEqual([
-        { kind: "header", key: "folder:auth", label: "auth", count: 2, collapsed: true, folder: "auth" },
-      ]);
-    });
-  });
-
-  it("puts Today above Pinned so today's work is never buried", () => {
-    // The reported bug: a session stops being live, drops out of Active, and
-    // lands under the whole pinned stash — off-screen in a narrow sidebar.
-    const rows = buildRows(
-      [s("todays", daysAgo(0)), s("old-pin", daysAgo(20))],
-      new Set(["old-pin"]),
-      new Set(),
-      NOW,
-    );
-    expect(labels(rows)).toEqual(["Today", "Pinned"]);
-    expect(ids(rows)).toEqual(["todays", "old-pin"]);
-  });
-
-  it("keeps a session pinned today in Today, not in Pinned", () => {
-    const rows = buildRows([s("a", daysAgo(0))], new Set(["a"]), new Set(), NOW);
-    expect(labels(rows)).toEqual(["Today"]);
-  });
-
-  it("does not emit a Pinned header when nothing is pinned", () => {
-    const rows = buildRows([s("a", daysAgo(0))], new Set(), new Set(), NOW);
-    expect(labels(rows)).not.toContain("Pinned");
-  });
-
-  it("hoists live sessions under an Active header above everything", () => {
-    const live = session("live", { endTime: daysAgo(0), isLive: true });
-    const rows = buildRows(
-      [live, s("pinned", daysAgo(20)), s("plain", daysAgo(0))],
-      new Set(["pinned"]),
-      new Set(),
-      NOW,
-    );
-    expect(labels(rows)).toEqual(["Active", "Today", "Pinned"]);
-    expect(ids(rows)).toEqual(["live", "plain", "pinned"]);
-  });
-
-  it("never shows the same session twice when it is both live and pinned", () => {
-    const livePinned = session("dual", { endTime: daysAgo(0), isLive: true });
-    const rows = buildRows([livePinned], new Set(["dual"]), new Set(), NOW);
-    expect(ids(rows)).toEqual(["dual"]);
-    expect(labels(rows)).toEqual(["Active"]);
-  });
-
-  it("reports a row count on every header", () => {
-    const rows = buildRows(
-      [s("a", daysAgo(0)), s("b", daysAgo(0)), s("c", daysAgo(2))],
-      new Set(),
-      new Set(),
-      NOW,
-    );
-    expect(rows[0]).toMatchObject({ label: "Today", count: 2 });
-    expect(rows.find((r) => r.kind === "header" && r.label === "Mon, Sep 7")).toMatchObject({
-      count: 1,
-    });
-  });
-
-  it("splits a week into one section per day", () => {
-    const rows = buildRows(
-      [
-        s("d0", daysAgo(0)),
-        s("d1", daysAgo(1)),
-        s("d2", daysAgo(2)),
-        s("d3", daysAgo(3)),
-      ],
-      new Set(),
-      new Set(),
-      NOW,
-    );
+  it("gives each recent day its own section, with a count", () => {
+    const rows = rowsOf([at("a", 0), at("b", 0), at("c", 1), at("d", 2), at("e", 3)]);
     expect(labels(rows)).toEqual(["Today", "Yesterday", "Mon, Sep 7", "Sun, Sep 6"]);
+    expect(rows[0]).toMatchObject({ label: "Today", count: 2 });
+    expect(ids(rows)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  it("groups same-day sessions under one header", () => {
-    const rows = buildRows(
-      [s("a", new Date(2026, 8, 7, 18).getTime()), s("b", new Date(2026, 8, 7, 9).getTime())],
-      new Set(),
-      new Set(),
-      NOW,
-    );
-    expect(labels(rows)).toEqual(["Mon, Sep 7"]);
-    expect(ids(rows)).toEqual(["a", "b"]);
+  it("lifts running sessions into Active when asked, once each", () => {
+    const rows = rowsOf([at("a", 0), at("live", 1, { isLive: true }), at("c", 2)], true);
+    expect(labels(rows)).toEqual(["Active", "Today", "Mon, Sep 7"]);
+    expect(ids(rows)).toEqual(["live", "a", "c"]);
   });
 
-  it("drops the rows of a collapsed section but keeps its header and count", () => {
-    const rows = buildRows(
-      [s("p1", daysAgo(20)), s("p2", daysAgo(21)), s("today", daysAgo(0))],
-      new Set(["p1", "p2"]),
-      new Set(["Pinned"]),
-      NOW,
-    );
-    expect(labels(rows)).toEqual(["Today", "Pinned"]);
-    expect(ids(rows)).toEqual(["today"]);
-    expect(rows.find((r) => r.kind === "header" && r.label === "Pinned")).toMatchObject({
-      count: 2,
-      collapsed: true,
-    });
+  it("otherwise leaves a running session under its date", () => {
+    const rows = rowsOf([at("a", 0), at("live", 1, { isLive: true })]);
+    expect(labels(rows)).toEqual(["Today", "Yesterday"]);
   });
 
-  it("collapses a date section independently of the others", () => {
-    const rows = buildRows(
-      [s("a", daysAgo(0)), s("b", daysAgo(1)), s("c", daysAgo(2))],
-      new Set(),
-      new Set(["Yesterday"]),
-      NOW,
-    );
+  it("collapses one section, keeping its header and count", () => {
+    const rows = rowsOf([at("a", 0), at("b", 1), at("c", 2)], false, new Set(["Yesterday"]));
     expect(labels(rows)).toEqual(["Today", "Yesterday", "Mon, Sep 7"]);
     expect(ids(rows)).toEqual(["a", "c"]);
+    expect(rows[2]).toMatchObject({ count: 1, collapsed: true });
   });
 
-  it("emits no rows for an empty list", () => {
-    expect(buildRows([], new Set(), new Set(), NOW)).toEqual([]);
+  it("emits nothing for an empty list", () => {
+    expect(rowsOf([], true)).toEqual([]);
+  });
+});
+
+describe("buildSavedRows", () => {
+  it("lists Pinned, then each folder in the given order", () => {
+    const rows = buildSavedRows(
+      [at("a", 0), at("p", 3), at("z", 9)],
+      new Set(["p"]),
+      new Map([
+        ["a", "Alpha"],
+        ["z", "zeta"],
+      ]),
+      ["Alpha", "zeta"],
+    );
+    expect(labels(rows)).toEqual(["Pinned", "Alpha", "zeta"]);
+    expect(ids(rows)).toEqual(["p", "a", "z"]);
+  });
+
+  it("shows a pinned and filed session in both places, under distinct keys", () => {
+    const rows = buildSavedRows([at("a", 0)], new Set(["a"]), new Map([["a", "Work"]]), ["Work"]);
+    expect(ids(rows)).toEqual(["a", "a"]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+  });
+
+  it("lists an empty folder but not one whose sessions are filtered out", () => {
+    const rows = buildSavedRows([], new Set(), new Map([["elsewhere", "Other"]]), ["New", "Other"]);
+    expect(rows).toEqual([
+      { kind: "header", key: "folder:New", label: "New", count: 0, collapsed: false, folder: "New" },
+    ]);
+  });
+
+  it("keys a folder named Pinned apart from the Pinned section", () => {
+    const rows = buildSavedRows(
+      [at("p", 0), at("f", 1)],
+      new Set(["p"]),
+      new Map([["f", "Pinned"]]),
+      ["Pinned"],
+      new Set(["Pinned"]),
+    );
+    expect(rows.filter((r) => r.kind === "header")).toMatchObject([
+      { key: "Pinned", collapsed: true },
+      { key: "folder:Pinned", collapsed: false, folder: "Pinned" },
+    ]);
+    expect(ids(rows)).toEqual(["f"]);
   });
 });

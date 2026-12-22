@@ -118,7 +118,7 @@ export const sendOpenExplorer = (): void => post({ type: "openExplorer" });
 /** Ask the host for a new name for a folder (a native input box). */
 export const sendRenameFolder = (folder: string): void => post({ type: "renameFolder", folder });
 
-/** Remove a folder; its sessions return to the date sections. */
+/** Remove a folder; its sessions are unfiled, not deleted. */
 export const sendRemoveFolder = (folder: string): void => post({ type: "removeFolder", folder });
 
 /** Permanently delete a session (the host confirms first). */

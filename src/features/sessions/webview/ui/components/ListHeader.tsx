@@ -1,7 +1,9 @@
 /**
- * The strip above the session list. At rest it shows the session count, a
+ * The strip above the session list. At rest it shows the session count, the
+ * current tab's own action (New folder on Saved, the archive on All), a
  * collapse/expand-all toggle, the way into the sessions explorer, and a
- * "Select" toggle; in bulk mode it becomes a
+ * "Select" toggle. While searching it counts matches and offers the ones the
+ * project filter is hiding. In bulk mode it becomes a
  * toolbar with pin/unpin, folder, export, delete, and cancel actions scoped to the
  * current selection.
  */
@@ -13,22 +15,37 @@ import {
   sendBulkDeleteSessions,
   sendBulkExportSessions,
   sendBulkPinSessions,
+  sendCreateFolder,
   sendMoveToFolder,
   sendOpenExplorer,
 } from "../../api";
 import {
   allGroupsCollapsed,
+  archivedCountSignal,
   bulkModeSignal,
+  filterProjectSignal,
   groupKeysSignal,
   setGroupsCollapsed,
   clearSelection,
+  otherProjectMatchesSignal,
   pinnedSignal,
+  searchQuerySignal,
   selectionSignal,
   setBulkMode,
+  showArchivedSignal,
+  tabSignal,
+  toggleArchive,
 } from "../../model";
 
 export interface ListHeaderProps {
   totalCount: number;
+}
+
+/** "3 sessions", "1 match", "12 archived" — what the count is counting. */
+function countLabel(n: number, searching: boolean, archive: boolean): string {
+  if (searching) return `${n} ${n === 1 ? "match" : "matches"}`;
+  if (archive) return `${n} archived`;
+  return `${n} session${n === 1 ? "" : "s"}`;
 }
 
 export function ListHeader({ totalCount }: ListHeaderProps) {
@@ -44,11 +61,52 @@ export function ListHeader({ totalCount }: ListHeaderProps) {
   if (!bulk) {
     const keys = groupKeysSignal.value;
     const allCollapsed = allGroupsCollapsed.value;
+    const searching = searchQuerySignal.value !== "";
+    const archive = showArchivedSignal.value;
+    const tab = tabSignal.value;
+    const elsewhere = otherProjectMatchesSignal.value;
     return (
       <div ref={stripRef} class="list-header" role="toolbar" aria-label="Session list header">
         <span class="list-header-label">
-          {totalCount} session{totalCount !== 1 ? "s" : ""}
+          {countLabel(totalCount, searching, archive)}
         </span>
+        {/* With no matches at all, the empty state below makes this offer. */}
+        {elsewhere > 0 && totalCount > 0 ? (
+          <Button
+            variant="ghost"
+            title="Also show matches from other projects"
+            onClick={() => {
+              filterProjectSignal.value = "all";
+            }}
+          >
+            +{elsewhere} elsewhere
+          </Button>
+        ) : null}
+        {!searching && tab === "saved" ? (
+          <Button
+            variant="icon-outline"
+            iconName="folder-plus"
+            title="New folder"
+            ariaLabel="New folder"
+            onClick={() => sendCreateFolder()}
+          />
+        ) : null}
+        {/* Archived rows leave the list entirely, so without a way back in they
+            read as deleted. Kept while viewing an emptied archive: it is also
+            the way out. */}
+        {!searching && tab === "all" && (archive || archivedCountSignal.value > 0) ? (
+          <Button
+            variant="icon-outline"
+            iconName={archive ? "archive-restore" : "archive"}
+            title={
+              archive
+                ? "Back to all sessions"
+                : `Show archived sessions (${archivedCountSignal.value})`
+            }
+            ariaLabel={archive ? "Back to all sessions" : "Show archived sessions"}
+            onClick={toggleArchive}
+          />
+        ) : null}
         {/* Only offered when there is more than one section: with a single
             section the control does exactly what that section's own header
             already does, one row below. */}

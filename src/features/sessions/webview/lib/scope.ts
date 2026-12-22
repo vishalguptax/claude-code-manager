@@ -4,11 +4,9 @@
  *
  * Why it exists: getFiltered and each option builder used to re-implement this
  * independently, and they drifted. The builders applied the project scope but
- * ignored the date and worktree filters, so with "This Project" + "7 days" the
- * branch dropdown advertised counts from all time — on a real profile it
- * offered "(no branch) 71" against a list showing 2, and "ops-fe-baseline 39"
- * against 15. Picking a branch then looked broken, because the number that
- * invited the click was describing a different list.
+ * ignored the other filters, so the branch dropdown advertised counts for a
+ * different list — on a real profile it offered "(no branch) 71" against a
+ * list showing 2. Picking a branch then looked broken.
  *
  * Faceted-filter convention: a dropdown's counts apply every OTHER active
  * filter but not its own dimension, so the user can see what switching to each
@@ -22,12 +20,12 @@ import {
 } from "./worktrees";
 
 /** One filter dimension, as named by the dropdown that owns it. */
-export type FilterDimension = "project" | "date" | "branch" | "worktree";
+export type FilterDimension = "project" | "branch" | "worktree";
 
 /** Every input the scope rules read. Passed explicitly — no signal access. */
 export interface FilterScope {
   pinned: Set<string>;
-  /** Session id → folder. Filing, like pinning, keeps a session past the date window. */
+  /** Session id → folder. */
   folders: ReadonlyMap<string, string>;
   /**
    * Session IDs the user archived. Excluded from the list unless
@@ -43,8 +41,8 @@ export interface FilterScope {
   currentProject: string;
   /** True once the host has reported the workspace, even as "no folder". */
   workspaceResolved: boolean;
-  /** "recent" | "week" | "month" | "all" (anything else = no cutoff). */
-  date: string;
+  /** The Saved tab: only sessions the user pinned or filed in a folder. */
+  savedOnly: boolean;
   /** "all" or an exact branch label, with "(no branch)" for unset. */
   branch: string;
   /** "all" or a worktree kind. */
@@ -52,8 +50,6 @@ export interface FilterScope {
   worktrees: WorktreeMap;
   /** repoRoot of the workspace when it sits in a git repo, else null. */
   repoRoot: string | null;
-  /** Injected so date cutoffs are testable. */
-  now: number;
 }
 
 /** True when the session belongs to the scope's project selection. */
@@ -82,27 +78,16 @@ export function matchesProject(s: Session, scope: FilterScope): boolean {
   return s.projectKey === project;
 }
 
-/** True when the session falls inside the scope's date window. */
-export function matchesDate(s: Session, scope: FilterScope): boolean {
-  const { date, now, pinned, folders } = scope;
-  if (date !== "week" && date !== "month") return true;
-  const cutoff = date === "week" ? now - 7 * 86400000 : now - 30 * 86400000;
-  // Pinned and filed sessions bypass the cutoff: both were deliberately kept,
-  // and a folder that empties out as its sessions age reads as lost work.
-  return s.endTime >= cutoff || isKept(s.id, scope);
-}
-
-/** True when the user deliberately kept the session — pinned it or filed it. */
-export function isKept(id: string, scope: Pick<FilterScope, "pinned" | "folders">): boolean {
+/** True when the user saved the session: pinned it or filed it in a folder. */
+export function isSaved(id: string, scope: Pick<FilterScope, "pinned" | "folders">): boolean {
   return scope.pinned.has(id) || scope.folders.has(id);
 }
 
 /** True when the session matches the scope's branch selection. */
 export function matchesBranch(s: Session, scope: FilterScope): boolean {
   if (scope.branch === "all") return true;
-  // Unlike the date cutoff, a pin does NOT bypass this: a pinned session on a
-  // different branch leaking into a branch view made the row count exceed the
-  // dropdown's badge.
+  // A pin does not bypass this: a pinned session on a different branch leaking
+  // into a branch view made the row count exceed the dropdown's badge.
   return (s.branch || "(no branch)") === scope.branch;
 }
 
@@ -125,7 +110,7 @@ export function matchesScope(
   // toggle read as "show more" rather than "show the archive".
   if (scope.showArchived !== scope.archived.has(s.id)) return false;
   if (except !== "project" && !matchesProject(s, scope)) return false;
-  if (except !== "date" && !matchesDate(s, scope)) return false;
+  if (scope.savedOnly && !isSaved(s.id, scope)) return false;
   if (except !== "branch" && !matchesBranch(s, scope)) return false;
   if (except !== "worktree" && !matchesWorktree(s, scope)) return false;
   return true;

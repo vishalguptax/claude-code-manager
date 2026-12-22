@@ -6,9 +6,12 @@ import {
   indexSession,
   indexedCharCount,
   pruneIndex,
-  searchContent,
+  searchContent as search,
   clearIndex,
 } from "../searchIndex";
+
+/** Just the ids, for the tests about what matches rather than what is shown. */
+const searchContent = async (q: string): Promise<string[]> => (await search(q)).map((h) => h.id);
 
 /** Per-session index cap in searchIndex.ts. Text past it is tail-scanned. */
 const MAX_CONTENT_CHARS = 2 * 1024 * 1024;
@@ -46,6 +49,53 @@ describe("searchIndex", () => {
     indexSession("s1", file);
     expect(await searchContent("refactor the parser")).toEqual(["s1"]);
     expect(await searchContent("tokenizer")).toEqual(["s1"]);
+  });
+
+  it("finds text as rendered or copied: no Markdown marks, rewrapped lines", async () => {
+    const file = writeJsonl("md.jsonl", [
+      { message: { role: "assistant", content: "## Plan\n\nRun **`pnpm test`**\nbefore you push." } },
+      { message: { role: "user", content: "ok, do it" } },
+    ]);
+    indexSession("smd", file);
+    expect(await searchContent("Plan Run pnpm test before you push.")).toEqual(["smd"]);
+    expect(await searchContent("run pnpm\n   test before")).toEqual(["smd"]);
+    expect(await searchContent("**`pnpm test`**")).toEqual(["smd"]);
+    // Still one message at a time: a phrase cannot run from one into the next.
+    expect(await searchContent("you push. ok, do it")).toEqual([]);
+  });
+
+  describe("the matching line", () => {
+    const lineFor = async (content: string, query: string): Promise<string | undefined> => {
+      indexSession("sl", writeJsonl("line.jsonl", [
+        { message: { role: "user", content: "An earlier message" } },
+        { message: { role: "assistant", content } },
+        { message: { role: "user", content: "A later message" } },
+      ]));
+      return (await search(query))[0]?.line;
+    };
+
+    it("is the whole message when short, with its capitals and no formatting", async () => {
+      expect(await lineFor("Run **`pnpm Test`**\nfirst.", "PNPM test")).toBe("Run pnpm Test first.");
+    });
+
+    it("cuts a long message on both sides, starting on a whole word", async () => {
+      const line = await lineFor(`${"before ".repeat(50)}NEEDLE ${"after ".repeat(50)}`, "needle");
+      expect(line).toMatch(/^…(before )+NEEDLE after /);
+      expect(line?.endsWith("…")).toBe(true);
+      expect(line?.length).toBeLessThan(180);
+      expect(line?.indexOf("NEEDLE")).toBeLessThan(30);
+    });
+
+    it("comes from the un-indexed tail of an oversized session too", async () => {
+      const file = writeJsonl("tail-line.jsonl", [
+        { message: { role: "user", content: "x".repeat(MAX_CONTENT_CHARS + 10) } },
+        { message: { role: "assistant", content: "The Tail Needle is here" } },
+      ]);
+      indexSession("stail", file);
+      expect(await search("tail needle")).toEqual([
+        { id: "stail", line: "The Tail Needle is here" },
+      ]);
+    });
   });
 
   it("leaves injected user records out of the index", async () => {

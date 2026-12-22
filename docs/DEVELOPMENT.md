@@ -144,7 +144,7 @@ The extension exposes these user-configurable settings (search "Claude Manager" 
 | :-- | :-- | :-- | :-- |
 | Terminal Location | `claudeManager.terminal.location` | `editor` | `editor`, `panel` |
 | Editor Position | `claudeManager.terminal.editorPosition` | `beside` | `beside`, `active`, `one`, `two`, `three` |
-| Default Date Filter | `claudeManager.sessions.defaultFilter` | `recent` | `recent`, `week`, `month`, `all` |
+| Default Session Tab | `claudeManager.sessions.defaultFilter` | `recent` | `recent`, `week`, `month`, `all` |
 | Default Project Filter | `claudeManager.sessions.defaultProject` | `current` | `current`, `all` |
 | Restore Count | `claudeManager.sessions.restoreCount` | `4` | 1–12 |
 | Restore Window (minutes) | `claudeManager.sessions.restoreWindowMinutes` | `30` | number |

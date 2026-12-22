@@ -21,8 +21,6 @@ function session(over: Partial<Session> & { id: string }): Session {
   };
 }
 
-const NOW = 1_000_000_000_000;
-
 function scope(over: Partial<FilterScope> = {}): FilterScope {
   return {
     pinned: new Set(),
@@ -30,12 +28,11 @@ function scope(over: Partial<FilterScope> = {}): FilterScope {
     project: "all",
     currentProject: "",
     workspaceResolved: false,
-    date: "all",
+    savedOnly: false,
     branch: "all",
     worktree: "all",
     worktrees: {},
     repoRoot: null,
-    now: NOW,
     archived: new Set<string>(),
     showArchived: false,
     ...over,
@@ -119,33 +116,23 @@ describe("matchesProject — This Project", () => {
 });
 
 describe("matchesScope", () => {
-  const recent = session({ id: "recent", endTime: NOW - 1000, branch: "main" });
-  const old = session({ id: "old", endTime: NOW - 40 * 86400000, branch: "dev" });
-
-  it("applies every dimension together", () => {
-    const sc = scope({ date: "week", branch: "main" });
-    expect(matchesScope(recent, sc)).toBe(true);
-    expect(matchesScope(old, sc)).toBe(false);
-  });
+  const recent = session({ id: "recent", branch: "main" });
+  const old = session({ id: "old", branch: "dev" });
 
   it("skips only the named dimension", () => {
-    const sc = scope({ date: "week", branch: "dev" });
-    // `old` fails both date and branch; excepting branch still fails on date.
-    expect(matchesScope(old, sc, "branch")).toBe(false);
-    expect(matchesScope(old, sc, "date")).toBe(true);
+    const sc = scope({ branch: "main", project: "proj" });
+    expect(matchesScope(recent, sc)).toBe(true);
+    expect(matchesScope(old, sc)).toBe(false);
+    expect(matchesScope(old, sc, "branch")).toBe(true);
+    expect(matchesScope(old, { ...sc, project: "gone" }, "branch")).toBe(false);
   });
 
-  it("lets a pin survive the date cutoff but never a branch filter", () => {
-    const sc = scope({ date: "week", pinned: new Set(["old"]) });
-    expect(matchesScope(old, sc)).toBe(true);
-    expect(matchesScope(old, { ...sc, branch: "main" })).toBe(false);
-  });
-
-  it("lets a filed session survive the date cutoff but never a branch filter", () => {
-    const sc = scope({ date: "week", folders: new Map([["old", "Work"]]) });
-    expect(matchesScope(old, sc)).toBe(true);
-    expect(matchesScope(old, { ...sc, date: "month" })).toBe(true);
-    expect(matchesScope(old, { ...sc, branch: "main" })).toBe(false);
+  it("savedOnly keeps pinned and filed sessions, still under the branch filter", () => {
+    expect(matchesScope(old, scope({ savedOnly: true }))).toBe(false);
+    const pinned = scope({ savedOnly: true, pinned: new Set(["old"]) });
+    expect(matchesScope(old, pinned)).toBe(true);
+    expect(matchesScope(old, { ...pinned, branch: "main" })).toBe(false);
+    expect(matchesScope(old, scope({ savedOnly: true, folders: new Map([["old", "Work"]]) }))).toBe(true);
   });
 
   describe("archive", () => {

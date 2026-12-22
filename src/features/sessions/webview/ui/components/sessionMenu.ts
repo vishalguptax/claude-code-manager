@@ -65,7 +65,7 @@ export function buildSessionMenuItems(
       onSelect: () => sendRenameSession(sessionId),
     },
     {
-      label: isPinned ? "Unpin" : "Pin to top",
+      label: isPinned ? "Unpin" : "Pin",
       icon: isPinned ? "pin-off" : "pin",
       onSelect: () => (isPinned ? sendUnpinSession(sessionId) : sendPinSession(sessionId)),
     },
@@ -116,7 +116,7 @@ export function buildSessionMenuItems(
 
 /**
  * Actions for a folder's section header. Removing a folder is not marked
- * dangerous: it only unfiles the sessions, which return to the date sections.
+ * dangerous: it only unfiles the sessions, which stay in Recent and All.
  */
 export function buildFolderMenuItems(folder: string): ContextMenuItem[] {
   return [

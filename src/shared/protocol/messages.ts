@@ -202,7 +202,7 @@ export type Message =
   | { type: "skills"; data: unknown }
   | { type: "skillDetail"; data: unknown }
   | { type: "sessionDetail"; data: unknown }
-  | { type: "fullTextResults"; query: string; ids: string[] }
+  | { type: "fullTextResults"; query: string; ids: string[]; lines: Record<string, string> }
   | { type: "searchIndexReady" }
   | { type: "error"; message: string }
   | { type: "ack" }

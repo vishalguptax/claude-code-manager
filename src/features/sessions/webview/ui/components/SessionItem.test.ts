@@ -41,6 +41,7 @@ const noop = () => {};
 function renderItem(s: Session, props: Partial<Parameters<typeof SessionItem>[0]> = {}) {
   return render(
     h(SessionItem, {
+      showProject: true,
       session: s,
       isActive: false,
       isPinned: false,
@@ -136,6 +137,11 @@ describe("SessionItem", () => {
   it("shows a real branch tag", () => {
     const { container } = renderItem(session({ id: "a", branch: "feature/x" }));
     expect(container.querySelector(".tag")?.textContent).toBe("feature/x");
+  });
+
+  it("leaves the project out when the list covers only one", () => {
+    const { container } = renderItem(session({ id: "a", project: "myproj" }), { showProject: false });
+    expect(container.querySelector(".tag.folder")).toBeNull();
   });
 
   it("renders the project as a chip, not loose text", () => {
