@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.22.0] - 2026-12-23
+
+The session list now has Recent, Saved and All tabs; search finds text copied across line breaks or formatting and shows the matching line; and resuming a session that belongs to another Claude account lets you switch, continue in a copy, or resume anyway before the terminal opens.
+
+See [docs/releases/v2.22.0.md](docs/releases/v2.22.0.md) for full details.
+
 ## [2.21.1] - 2026-11-18
 
 New sessions in Python projects open Claude reliably: launches now wait for the venv activation (or any other startup command) to finish instead of racing it, and slash commands and prompts typed into Claude are timed from its actual launch.
